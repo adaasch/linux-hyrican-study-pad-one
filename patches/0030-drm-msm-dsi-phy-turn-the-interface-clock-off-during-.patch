@@ -1,0 +1,37 @@
+From 1f5a523e85b4c6613f8252cb9f1d14b623ff8d74 Mon Sep 17 00:00:00 2001
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 17:05:29 +0000
+Subject: [PATCH] drm/msm/dsi: phy: turn the interface clock off during system
+ sleep
+
+msm_dsi_phy_disable() drops its runtime PM reference with
+pm_runtime_put(), which only queues the suspend. When the system goes to
+sleep while the display is on, the display is disabled after the PM
+workqueue has been frozen, so the queued suspend never runs. The PHY has
+no system sleep callbacks either, and its interface clock,
+disp_cc_mdss_ahb_clk, stays enabled for as long as the system sleeps.
+
+Use pm_runtime_force_suspend() and pm_runtime_force_resume() for system
+sleep, as the DSI host and the DPU already do.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/gpu/drm/msm/dsi/phy/dsi_phy.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c b/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c
+index 5d627df687..e677858165 100644
+--- a/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c
++++ b/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c
+@@ -709,6 +709,8 @@ static int dsi_phy_driver_probe(struct platform_device *pdev)
+ 
+ static const struct dev_pm_ops dsi_phy_pm_ops = {
+ 	SET_RUNTIME_PM_OPS(pm_clk_suspend, pm_clk_resume, NULL)
++	SET_SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend,
++				pm_runtime_force_resume)
+ };
+ 
+ static struct platform_driver dsi_phy_platform_driver = {
+-- 
+2.55.0
+

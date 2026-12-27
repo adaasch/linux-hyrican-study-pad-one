@@ -1,0 +1,6 @@
+[Unit]
+Description=Log battery and deep-sleep counters
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hyrican-powerlog log tick

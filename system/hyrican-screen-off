@@ -1,0 +1,21 @@
+#!/bin/bash
+# hyrican-screen-off off|on : switch the screen off before sleep and on again afterwards.
+# Falling asleep from a lit screen costs about 200 mA asleep on battery, with the screen off
+# first about 10 to 50 mA (measured 2026-12-26/27, cause unknown). GNOME is frozen when the
+# system-sleep hooks run, so this has to happen before, see hyrican-screen-off.service.
+S=/sys/devices/platform/soc@0/ae00000.display-subsystem/power/runtime_status
+say() { echo "$*"; }
+s=$(loginctl show-seat seat0 -p ActiveSession --value); u=$(loginctl show-session "$s" -p User --value 2>/dev/null)
+[ -n "$u" ] || { say "no session on the screen"; exit 0; }
+call() { timeout 4 systemd-run --quiet --wait --pipe --collect --uid="$u" --setenv=XDG_RUNTIME_DIR=/run/user/$u \
+	--setenv=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$u/bus gdbus call --session "$@" >/dev/null 2>&1; }
+power() { call --dest org.gnome.Mutter.DisplayConfig --object-path /org/gnome/Mutter/DisplayConfig \
+	--method org.freedesktop.DBus.Properties.Set org.gnome.Mutter.DisplayConfig PowerSaveMode "<int32 $1>"; }
+case "$1" in
+off)	[ "$(cat $S)" = suspended ] && { say "screen already off"; sleep "${2:-3}"; exit 0; }
+	call --dest org.gnome.ScreenSaver --object-path /org/gnome/ScreenSaver --method org.gnome.ScreenSaver.SetActive true
+	for i in $(seq 40); do [ "$(cat $S)" = suspended ] && break; [ $i = 15 ] && power 3; sleep 0.1; done
+	say "screen $(cat $S) after $((i * 100)) ms"; sleep "${2:-3}" ;;
+on)	power 0; say "screen on again" ;;
+esac
+exit 0

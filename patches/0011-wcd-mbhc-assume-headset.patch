@@ -1,0 +1,62 @@
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Subject: [PATCH] ASoC: codecs: wcd-mbhc-v2: report low-reading plugs as headsets
+
+Board policy for the Study Pad One, whose jack mic-sense line reads about 0 mV.
+
+---
+diff --git a/sound/soc/codecs/wcd-mbhc-v2.c b/sound/soc/codecs/wcd-mbhc-v2.c
+index 961d89db5..aac410918 100644
+--- a/sound/soc/codecs/wcd-mbhc-v2.c
++++ b/sound/soc/codecs/wcd-mbhc-v2.c
+@@ -13,6 +13,19 @@
+ #include <sound/jack.h>
+ #include "wcd-mbhc-v2.h"
+ 
++/* Hyrican Study Pad One board policy: the jack mic-sense line reads ~0 mV
++ * on every 4-pole headset, tripping the cross-connection detector, so
++ * classification dead-ends in GND_MIC_SWAP and the jack is never reported
++ * (mic path left unpowered). The audio path is proven working - assume any
++ * low-reading plug is a headset instead of leaving the jack dead. Buttons
++ * use the same dead sense line and would ghost-press, so gate them off. */
++static bool hyr_assume_headset = true;
++module_param(hyr_assume_headset, bool, 0644);
++MODULE_PARM_DESC(hyr_assume_headset, "report GND_MIC_SWAP/HEADPHONE plugs as HEADSET");
++static bool hyr_no_buttons = true;
++module_param(hyr_no_buttons, bool, 0644);
++MODULE_PARM_DESC(hyr_no_buttons, "suppress headset button events (dead mic-sense line)");
++
+ #define HS_DETECT_PLUG_TIME_MS		(3 * 1000)
+ #define MBHC_BUTTON_PRESS_THRESHOLD_MIN	250
+ #define GND_MIC_SWAP_THRESHOLD		4
+@@ -673,6 +686,8 @@ static void wcd_btn_long_press_fn(struct work_struct *work)
+ 
+ static irqreturn_t wcd_mbhc_btn_press_handler(int irq, void *data)
+ {
++	if (hyr_no_buttons)
++		return IRQ_HANDLED;
+ 	struct wcd_mbhc *mbhc = data;
+ 	int mask;
+ 	unsigned long msec_val;
+@@ -705,6 +720,8 @@ static irqreturn_t wcd_mbhc_btn_press_handler(int irq, void *data)
+ 
+ static irqreturn_t wcd_mbhc_btn_release_handler(int irq, void *data)
+ {
++	if (hyr_no_buttons)
++		return IRQ_HANDLED;
+ 	struct wcd_mbhc *mbhc = data;
+ 	int ret;
+ 
+@@ -1285,6 +1302,13 @@ static void wcd_correct_swch_plug(struct work_struct *work)
+ 
+ 	wcd_mbhc_write_field(mbhc, WCD_MBHC_ADC_MODE, 0);
+ 	wcd_mbhc_write_field(mbhc, WCD_MBHC_ADC_EN, 0);
++	if (hyr_assume_headset &&
++	    (plug_type == MBHC_PLUG_TYPE_GND_MIC_SWAP ||
++	     plug_type == MBHC_PLUG_TYPE_HEADPHONE)) {
++		dev_info(mbhc->dev, "assume-headset: reporting plug type %d as HEADSET\n",
++			 plug_type);
++		plug_type = MBHC_PLUG_TYPE_HEADSET;
++	}
+ 	wcd_mbhc_find_plug_and_report(mbhc, plug_type);
+ 
+ 	/*

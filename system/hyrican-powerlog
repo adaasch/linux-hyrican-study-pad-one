@@ -1,0 +1,122 @@
+#!/usr/bin/python3
+"""Battery and deep-sleep log for the Study Pad One.
+
+hyrican-powerlog log EVENT   append one sample (EVENT: tick, sleep, wake, boot)
+hyrican-powerlog [report]    show drain while asleep and while awake
+"""
+import csv, os, sys, time
+
+LOG = os.environ.get("POWERLOG", "/var/log/hyrican-power.csv")
+BAT = "/sys/class/power_supply/planck-ec-bat/"
+ADP = "/sys/class/power_supply/planck-ec-adp/online"
+STEP_MAH = 50   # the EC reports the remaining charge in 1 % steps
+MIN_HOURS = 2   # shorter sleeps say little at that resolution
+FIELDS = ["time", "boottime", "awake", "boot", "event", "status", "online", "percent",
+          "charge_uah", "current_ua", "voltage_uv", "backlight", "suspends", "stats"]
+
+
+def rd(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def stats():
+    """Deep-sleep entry counts and time asleep, as name:count:duration."""
+    out = []
+    # Only what this SoC has: reading other entries triggers a kernel warning.
+    for n in ("adsp", "aosd", "cdsp", "cxsd", "modem", "slpi"):
+        p = "/sys/kernel/debug/qcom_stats/" + n
+        kv = dict((k.strip(), v.strip()) for k, _, v in
+                  (l.partition(":") for l in rd(p).splitlines()) if v)
+        if "Count" in kv:
+            out.append("%s:%s:%s" % (os.path.basename(p), kv["Count"],
+                                     kv.get("Accumulated Duration", "")))
+    return " ".join(out)
+
+
+def log(event):
+    row = [int(time.time()), "%.1f" % time.clock_gettime(time.CLOCK_BOOTTIME),
+           "%.1f" % time.clock_gettime(time.CLOCK_MONOTONIC),
+           rd("/proc/sys/kernel/random/boot_id")[:8], event,
+           rd(BAT + "status"), rd(ADP), rd(BAT + "capacity"), rd(BAT + "charge_now"),
+           rd(BAT + "current_now"), rd(BAT + "voltage_now"),
+           rd("/sys/class/backlight/planck-ec-backlight/brightness"),
+           rd("/sys/power/suspend_stats/success"), stats()]
+    new = not os.path.exists(LOG) or os.path.getsize(LOG) == 0
+    with open(LOG, "a", newline="") as f:
+        w = csv.writer(f)
+        if new:
+            w.writerow(FIELDS)
+        w.writerow(row)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def parse_stats(s):
+    out = {}
+    for part in s.split():
+        n, c, d = (part.split(":") + ["", ""])[:3]
+        out[n] = int(c) if c.isdigit() else 0
+    return out
+
+
+def report():
+    if not os.path.exists(LOG):
+        sys.exit("no log yet: " + LOG)
+    with open(LOG, newline="") as f:
+        rows = [r for r in csv.DictReader(f) if r["charge_uah"] and r["boottime"]]
+    # A timer sample can land between "sleep" and "wake"; drop it to keep the pair.
+    kept, asleep_boot = [], None
+    for r in rows:
+        if r["event"] == "tick" and r["boot"] == asleep_boot:
+            continue
+        asleep_boot = r["boot"] if r["event"] == "sleep" else None
+        kept.append(r)
+    rows = kept
+    sleeps, awake_h, awake_mah = [], 0.0, 0.0
+    for a, b in zip(rows, rows[1:]):
+        if a["boot"] != b["boot"]:
+            continue
+        hours = (float(b["boottime"]) - float(a["boottime"])) / 3600
+        used = (int(a["charge_uah"]) - int(b["charge_uah"])) / 1000
+        on_bat = (a["online"] == b["online"] == "0" and
+                  a["status"] == b["status"] == "Discharging")
+        if a["event"] == "sleep" and b["event"] == "wake":
+            asleep = hours - (float(b["awake"]) - float(a["awake"])) / 3600
+            sa, sb = parse_stats(a["stats"]), parse_stats(b["stats"])
+            deep = " ".join("%s+%d" % (n, sb[n] - sa.get(n, 0)) for n in sb)
+            sleeps.append((a, hours, asleep, used, on_bat, deep))
+        elif on_bat and hours > 0:
+            awake_h += hours
+            awake_mah += used
+    print("Sleep periods")
+    print("  start             hours  used mAh  avg mA        power     deep-sleep entries")
+    th, tu, n = 0.0, 0.0, 0
+    for a, hours, asleep, used, on_bat, deep in sleeps:
+        t = time.strftime("%Y-%m-%d %H:%M", time.localtime(int(a["time"])))
+        if on_bat:
+            ma = "%4.0f +-%-4.0f" % (used / hours, STEP_MAH / hours) if hours >= MIN_HOURS else "too short "
+            th, tu, n = th + hours, tu + used, n + 1
+        else:
+            ma = "   -      "
+        print("  %s  %5.2f  %8.0f  %s  %-8s  %s" % (t, hours, used, ma,
+              "battery" if on_bat else "charger", deep or "no counters"))
+    if not sleeps:
+        print("  none yet")
+    if th >= MIN_HOURS:
+        print("Asleep on battery: %.1f h, average %.0f +-%.0f mA" % (th, tu / th, STEP_MAH * n ** 0.5 / th))
+    if awake_h >= 0.1:
+        print("Awake on battery:  %.1f h, average %.0f mA" % (awake_h, awake_mah / awake_h))
+    print("Charge is only known in %d mAh steps, so long sleeps give the best numbers." % STEP_MAH)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "log":
+        log(sys.argv[2])
+    elif len(sys.argv) == 1 or sys.argv[1:] == ["report"]:
+        report()
+    else:
+        sys.exit(__doc__)

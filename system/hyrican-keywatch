@@ -1,0 +1,62 @@
+#!/usr/bin/python3
+"""Log every press of the power key with its source and duration, and lid changes.
+To find out why the tablet slept or woke without anybody touching it. Nothing else is
+logged, no other key ever."""
+import glob, os, select, struct, sys, time
+EV_KEY, KEY_POWER, KEY_SLEEP, KEY_WAKEUP, EV_SW, SW_LID = 1, 116, 142, 143, 5, 0
+NAMES = {KEY_POWER: 'power', KEY_SLEEP: 'sleep', KEY_WAKEUP: 'wakeup'}
+FMT = 'llHHi'; SIZE = struct.calcsize(FMT)
+EC = '/sys/class/power_supply/planck-ec-'
+
+
+def rd(p):
+    try:
+        with open(p) as f:
+            return f.read().strip()
+    except OSError:
+        return '?'
+
+
+def bit(dev, kind, n):
+    w = rd('/sys/class/input/%s/device/capabilities/%s' % (dev, kind)).split()
+    i = n // 64
+    return i < len(w) and w[-1 - i] != '?' and int(w[-1 - i], 16) >> (n % 64) & 1
+
+
+def state():
+    return 'charger %s, battery %s %%, screen %s' % (
+        rd(EC + 'adp/online'), rd(EC + 'bat/capacity'),
+        rd('/sys/devices/platform/soc@0/ae00000.display-subsystem/power/runtime_status'))
+
+
+fds, down, last = {}, {}, 0
+while True:
+    if time.monotonic() - last > 30:    # keyboards come and go
+        last = time.monotonic()
+        for p in glob.glob('/dev/input/event*'):
+            d = os.path.basename(p)
+            if p not in [x[0] for x in fds.values()] and (
+                    any(bit(d, 'key', k) for k in NAMES) or bit(d, 'sw', SW_LID)):
+                try:
+                    fds[os.open(p, os.O_RDONLY | os.O_NONBLOCK)] = (p, rd('/sys/class/input/%s/device/name' % d))
+                except OSError:
+                    pass
+    for fd in select.select(list(fds), [], [], 30)[0]:
+        try:
+            data = os.read(fd, SIZE * 64)
+        except BlockingIOError:
+            continue
+        except OSError:
+            os.close(fd); del fds[fd]; continue
+        for o in range(0, len(data) - SIZE + 1, SIZE):
+            s, us, t, c, v = struct.unpack_from(FMT, data, o)
+            at = s + us / 1e6
+            if t == EV_KEY and c in NAMES and v != 2:
+                if v:
+                    down[fd, c] = at
+                else:
+                    print('%s key from "%s": %.0f ms, pressed %s, %s' % (
+                        NAMES[c], fds[fd][1], (at - down.pop((fd, c), at)) * 1000,
+                        time.strftime('%T', time.localtime(at)), state()), flush=True)
+            elif t == EV_SW and c == SW_LID:
+                print('lid %s from "%s", %s' % ('closed' if v else 'open', fds[fd][1], state()), flush=True)

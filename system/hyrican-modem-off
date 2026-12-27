@@ -1,0 +1,23 @@
+#!/bin/sh
+# Switch the LTE radio off while no SIM is inserted. Since the right modem firmware is in use the
+# radio works, and without a SIM it would search for a network all the time.
+# Called after the start (argument "boot": waits for the modem) and before every sleep.
+# With a SIM it does nothing.
+q() { timeout 4 qmicli -d qrtr://0 -p "$@" 2>/dev/null; }
+n=1; [ "$1" = boot ] && n=30
+while [ $n -gt 0 ]; do
+	mode=$(q --dms-get-operating-mode | sed -n "s/.*Mode: '\(.*\)'.*/\1/p")
+	card=$(q --uim-get-card-status | sed -n "s/.*Card state: '\([^':]*\).*/\1/p" | head -n 1)
+	# After the start the modem stays in "shutting-down", it accepts low-power there as well
+	[ -n "$mode" ] && [ -n "$card" ] && break
+	n=$((n - 1)); [ $n -gt 0 ] && sleep 3
+done
+case "$card" in
+present) echo "SIM present, radio left alone (mode $mode)"; exit 0 ;;
+"") echo "no answer from the modem (mode ${mode:-unknown})"; exit 0 ;;
+esac
+case "$mode" in
+low-power | persistent-low-power | offline) echo "no SIM, radio already off ($mode)" ;;
+*) q --dms-set-operating-mode=low-power >/dev/null
+	echo "no SIM, radio was $mode, now $(q --dms-get-operating-mode | sed -n "s/.*Mode: '\(.*\)'.*/\1/p")" ;;
+esac

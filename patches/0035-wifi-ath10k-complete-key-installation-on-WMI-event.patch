@@ -1,0 +1,85 @@
+From 32a71d99b6e41ce441a33ce70be8b9630ca7f439 Mon Sep 17 00:00:00 2001
+From: Tomas Paukrt <tomaspaukrt@email.cz>
+Date: Wed, 23 Dec 2026 08:08:30 -0800
+Subject: [PATCH 35/38] wifi: ath10k: complete key installation on WMI event
+
+Key installation waits for the HTT security indication, but some
+firmware sends it late or not at all. QCA9377-7 (USB) sends it for a
+group key up to 5 seconds after the installation and never for a
+pairwise key deletion, so the wait times out and the station gets
+disconnected:
+
+  usb 1-1.1: failed to install key for vdev 0 peer c4:93:00:3b:6c:f9: -110
+  wlan0: failed to set key (2, ff:ff:ff:ff:ff:ff) to hardware (-110)
+
+QCA9379-3 (SDIO) shows the same issue on group rekeying and WCN3990 on
+pairwise key deletion.
+
+WMI_VDEV_INSTALL_KEY_COMPLETE_EVENTID arrives within a few milliseconds
+for every key installation and deletion, so complete the wait on this
+event. Once the firmware is known to send it, stop completing the wait
+on the HTT security indication, so that a late indication cannot end
+the wait for the next key.
+
+The 10.x firmware branch does not have this event, so the HTT security
+indication still completes the wait there.
+
+Tested-on: QCA9377 hw1.1 USB 0.0.0.111
+Tested-on: QCA9379-3 hw1.0 SDIO WLAN.NPL.1.6-00163-QCANPLSWPZ-1
+Signed-off-by: Tomas Paukrt <tomaspaukrt@email.cz>
+Tested-by: Michael Auer <mick@yoxcu.de> # OnePlus 6 (WCN3990)
+Tested-by: Felix Kaechele <felix@kaechele.ca>
+
+Link: https://lists.infradead.org/pipermail/ath10k/2026-December/017703.html
+---
+ drivers/net/wireless/ath/ath10k/core.h   | 1 +
+ drivers/net/wireless/ath/ath10k/htt_rx.c | 5 ++++-
+ drivers/net/wireless/ath/ath10k/wmi.c    | 4 ++++
+ 3 files changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/ath/ath10k/core.h b/drivers/net/wireless/ath/ath10k/core.h
+index 859176fcb5..9fd13b1bfa 100644
+--- a/drivers/net/wireless/ath/ath10k/core.h
++++ b/drivers/net/wireless/ath/ath10k/core.h
+@@ -1154,6 +1154,7 @@ struct ath10k {
+ 	u8 cfg_rx_chainmask;
+ 
+ 	struct completion install_key_done;
++	bool has_wmi_key_complete;
+ 
+ 	int last_wmi_vdev_start_status;
+ 	struct completion vdev_setup_done;
+diff --git a/drivers/net/wireless/ath/ath10k/htt_rx.c b/drivers/net/wireless/ath/ath10k/htt_rx.c
+index eb22a14d3a..d3f9d06383 100644
+--- a/drivers/net/wireless/ath/ath10k/htt_rx.c
++++ b/drivers/net/wireless/ath/ath10k/htt_rx.c
+@@ -4207,7 +4207,10 @@ bool ath10k_htt_t2h_msg_handler(struct ath10k *ar, struct sk_buff *skb)
+ 			  __le16_to_cpu(ev->peer_id),
+ 			  !!(ev->flags & HTT_SECURITY_IS_UNICAST),
+ 			  MS(ev->flags, HTT_SECURITY_TYPE));
+-		complete(&ar->install_key_done);
++
++		/* legacy key completion for firmware without the WMI event */
++		if (!READ_ONCE(ar->has_wmi_key_complete))
++			complete(&ar->install_key_done);
+ 		break;
+ 	}
+ 	case HTT_T2H_MSG_TYPE_RX_FRAG_IND: {
+diff --git a/drivers/net/wireless/ath/ath10k/wmi.c b/drivers/net/wireless/ath/ath10k/wmi.c
+index 5e5e264532..97d0f25e62 100644
+--- a/drivers/net/wireless/ath/ath10k/wmi.c
++++ b/drivers/net/wireless/ath/ath10k/wmi.c
+@@ -5339,6 +5339,10 @@ void ath10k_wmi_event_vdev_install_key_complete(struct ath10k *ar,
+ 						struct sk_buff *skb)
+ {
+ 	ath10k_dbg(ar, ATH10K_DBG_WMI, "WMI_VDEV_INSTALL_KEY_COMPLETE_EVENTID\n");
++
++	/* rely on this event only, the HTT indication may come late or never */
++	WRITE_ONCE(ar->has_wmi_key_complete, true);
++	complete(&ar->install_key_done);
+ }
+ 
+ void ath10k_wmi_event_inst_rssi_stats(struct ath10k *ar, struct sk_buff *skb)
+-- 
+2.55.0
+

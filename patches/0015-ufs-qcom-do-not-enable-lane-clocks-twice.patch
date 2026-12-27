@@ -1,0 +1,34 @@
+From e327541b0f7b104944c87afb0bcfcf8a4d30fbe5 Mon Sep 17 00:00:00 2001
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 11:57:30 +0000
+Subject: [PATCH] scsi: ufs: ufs-qcom: do not enable the lane clocks twice
+
+ufs_qcom_enable_lane_clks() has several callers and takes a new reference
+every time, while ufs_qcom_disable_lane_clks() drops only one. The counts
+of the UFS clocks grow (over 100 after half an hour), so the clocks and
+their parent bi_tcxo stay on during system suspend.
+
+Return early if the clocks are already enabled.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/ufs/host/ufs-qcom.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index eba0e6617..5cdd7f3f3 100644
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -355,6 +355,9 @@ static int ufs_qcom_enable_lane_clks(struct ufs_qcom_host *host)
+ {
+ 	int err;
+ 
++	if (host->is_lane_clks_enabled)
++		return 0;
++
+ 	err = clk_bulk_prepare_enable(host->num_clks, host->clks);
+ 	if (err)
+ 		return err;
+-- 
+2.55.0
+

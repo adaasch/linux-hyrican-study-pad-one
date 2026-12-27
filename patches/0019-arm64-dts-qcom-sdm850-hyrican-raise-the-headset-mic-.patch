@@ -1,0 +1,30 @@
+From 0981c05ab900de0433aa39e17436fad93f856924 Mon Sep 17 00:00:00 2001
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 16:09:54 +0000
+Subject: [PATCH 19/21] arm64: dts: qcom: sdm850-hyrican: raise the headset mic
+ threshold
+
+A headset mic reads up to 2.08 V with the 2.7 V bias, above the old limit of 1.7 V.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm64/boot/dts/qcom/sdm850-hyrican.dts | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts b/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts
+index 4d330adfbd..2af89358bf 100644
+--- a/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts
++++ b/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts
+@@ -1166,7 +1166,8 @@ &wcd9340 {
+ 	 * that ghost cycle observed from the other side. */
+ 	qcom,mbhc-buttons-vthreshold-microvolt = <75000 150000 237000 500000
+ 						  500000 500000 500000 500000>;
+-	qcom,mbhc-headset-vthreshold-microvolt = <1700000>;
++	/* Measured with 2.7 V bias: headset mic 2.08 V */
++	qcom,mbhc-headset-vthreshold-microvolt = <2400000>;
+ 	qcom,mbhc-headphone-vthreshold-microvolt = <50000>;
+ 	qcom,micbias1-microvolt = <1800000>;
+ 	qcom,micbias2-microvolt = <2700000>;
+-- 
+2.55.0
+

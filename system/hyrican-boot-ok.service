@@ -1,0 +1,10 @@
+[Unit]
+Description=Boot monitor: mark the boot as completed
+After=basic.target dsp-boot-rescue.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hyrican-bootwatch ok
+
+[Install]
+WantedBy=multi-user.target

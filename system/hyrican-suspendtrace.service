@@ -1,0 +1,18 @@
+# Diagnostic-only: streams ftrace trace_pipe to the ESP so a pre-freeze
+# suspend hang's last function-graph entry survives the watchdog warm reset.
+# Only active when "suspendtrace" is on the kernel command line (trace boot).
+[Unit]
+Description=Hyrican suspend ftrace stream (diagnostic; suspendtrace cmdline)
+After=local-fs.target boot-efi.mount
+ConditionKernelCommandLine=suspendtrace
+
+[Service]
+Type=simple
+# Configure the tracer BEFORE trace_pipe is opened: writing current_tracer
+# while a trace_pipe reader is open fails with EIO (observed Dec 19-20).
+ExecStartPre=/bin/sh -c 'T=/sys/kernel/tracing; printf "0" > "$T/tracing_on" && printf "function_graph" > "$T/current_tracer" && printf "pm_prepare_console\npm_notifier_call_chain\nfilesystems_freeze\n" > "$T/set_graph_function"'
+ExecStart=/bin/sh -c 'exec cat /sys/kernel/tracing/trace_pipe >> /boot/efi/suspend-trace.log'
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

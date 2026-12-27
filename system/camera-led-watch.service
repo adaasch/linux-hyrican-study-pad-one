@@ -1,0 +1,7 @@
+[Unit]
+Description=Camera indicator LED watcher
+[Service]
+ExecStart=/usr/local/sbin/camera-led-watch.sh
+Restart=always
+[Install]
+WantedBy=multi-user.target

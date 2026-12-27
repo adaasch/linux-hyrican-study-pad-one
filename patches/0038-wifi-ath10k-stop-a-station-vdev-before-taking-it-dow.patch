@@ -1,0 +1,136 @@
+From cd3b1a6e1f3c4db872b2d7a3793b0a4dd84bacaf Mon Sep 17 00:00:00 2001
+From: Michael Auer <mick@yoxcu.de>
+Date: Thu, 10 Dec 2026 12:52:51 -0800
+Subject: [PATCH 38/38] wifi: ath10k: stop a station vdev before taking it down
+
+On a station disconnect ath10k sends WMI_VDEV_DOWN from
+ath10k_bss_disassoc() while the vdev is still started, and
+WMI_VDEV_STOP later from ath10k_mac_op_unassign_vif_chanctx().
+Qualcomm's own driver for these chips tears a station vdev down the
+other way round: VDEV_STOP, wait for the stopped event, then
+VDEV_DOWN. ath10k already does that for a station vdev that never
+came up.
+
+On a OnePlus 6 (WCN3990) the firmware keeps the radio on the old home
+channel after the ath10k order: the pdev cycle, rx clear and rx frame
+counters (fw_stats) keep running while the host is suspended, and the
+WLAN firmware in the modem DSP never lets the modem power-collapse.
+The phone then draws 100-270 mA in suspend instead of about 20 mA,
+until the next association or until the vdev is deleted (interface
+down/up).
+
+Bring every station vdev down after the stop in
+ath10k_mac_op_unassign_vif_chanctx(), and keep the down in
+ath10k_bss_disassoc() only for a vdev that is up but not started.
+mac80211 releases the channel context of a station after it
+disassociated, so the down is not lost. The was_up flag is no longer
+needed.
+
+20 minutes of suspend after a disconnect, modem sleep share from
+qcom_stats and current of the sleeps of 60 s or more from the fuel
+gauge:
+
+  without this patch   modem asleep 0 %       100-270 mA
+  with this patch      modem asleep 81 %      18-20 mA
+  associated           modem asleep 85-89 %   about 20 mA
+
+Tested-on: WCN3990 hw1.0 SNOC WLAN.HL.2.0.c8-00050-QCAHLSWMTPLZ-1
+
+Signed-off-by: Michael Auer <mick@yoxcu.de>
+
+Link: https://lists.infradead.org/pipermail/ath10k/2026-December/017651.html
+[Study Pad One: context adapted to 6.18.71, without the TXBF change of ath-next]
+---
+ drivers/net/wireless/ath/ath10k/core.h |  2 --
+ drivers/net/wireless/ath/ath10k/mac.c  | 35 +++++++++++---------------
+ 2 files changed, 14 insertions(+), 23 deletions(-)
+
+diff --git a/drivers/net/wireless/ath/ath10k/core.h b/drivers/net/wireless/ath/ath10k/core.h
+index 22213981bd..9fd13b1bfa 100644
+--- a/drivers/net/wireless/ath/ath10k/core.h
++++ b/drivers/net/wireless/ath/ath10k/core.h
+@@ -605,8 +605,6 @@ struct ath10k_vif {
+ 	union {
+ 		struct {
+ 			u32 uapsd;
+-			/* vdev was brought up since it was last started */
+-			bool was_up;
+ 		} sta;
+ 		struct {
+ 			/* 512 stations */
+diff --git a/drivers/net/wireless/ath/ath10k/mac.c b/drivers/net/wireless/ath/ath10k/mac.c
+index 45d95c00a5..2b57b56b2e 100644
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -3169,7 +3169,6 @@ static void ath10k_bss_assoc(struct ieee80211_hw *hw,
+ 	}
+ 
+ 	arvif->is_up = true;
+-	arvif->u.sta.was_up = true;
+ 
+ 	ath10k_mac_set_sar_power(ar);
+ 
+@@ -3199,20 +3198,17 @@ static void ath10k_bss_disassoc(struct ieee80211_hw *hw,
+ 	ath10k_dbg(ar, ATH10K_DBG_MAC, "mac vdev %i disassoc bssid %pM\n",
+ 		   arvif->vdev_id, arvif->bssid);
+ 
+-	/* During hw restart reconfiguration, mac80211 replays disassociation
+-	 * for a station with a pending connection attempt. The vdev is started
+-	 * but not up, and the AP peer exists. A down then asserts at least
+-	 * WCN3990 firmware.
++	/* A started station vdev is brought down after it is stopped, in
++	 * ath10k_mac_op_unassign_vif_chanctx(). This also covers the
++	 * disassociation that mac80211 replays during hw restart
++	 * reconfiguration for a pending connection attempt, while the AP peer
++	 * still exists.
+ 	 */
+-	if (arvif->is_up) {
++	if (!arvif->is_started && arvif->is_up) {
+ 		ret = ath10k_wmi_vdev_down(ar, arvif->vdev_id);
+ 		if (ret)
+ 			ath10k_warn(ar, "failed to down vdev %i: %d\n",
+ 				    arvif->vdev_id, ret);
+-	} else {
+-		ath10k_dbg(ar, ATH10K_DBG_MAC,
+-			   "mac vdev %i disassoc bssid %pM skip down (not up)\n",
+-			   arvif->vdev_id, arvif->bssid);
+ 	}
+ 
+ 	arvif->def_wep_key_idx = -1;
+@@ -9025,9 +9021,6 @@ ath10k_mac_op_assign_vif_chanctx(struct ieee80211_hw *hw,
+ 
+ 	arvif->is_started = true;
+ 
+-	if (arvif->vdev_type == WMI_VDEV_TYPE_STA)
+-		arvif->u.sta.was_up = false;
+-
+ 	ret = ath10k_mac_vif_setup_ps(arvif);
+ 	if (ret) {
+ 		ath10k_warn(ar, "failed to update vdev %i ps: %d\n",
+@@ -9111,15 +9104,15 @@ ath10k_mac_op_unassign_vif_chanctx(struct ieee80211_hw *hw,
+ 		ath10k_warn(ar, "failed to stop vdev %i: %d\n",
+ 			    arvif->vdev_id, ret);
+ 
+-	/* A connection attempt that fails before the vdev is up never reaches
+-	 * ath10k_bss_disassoc(), so the station vdev would be stopped without
+-	 * ever being brought down. At least WCN3990 firmware then holds the
+-	 * Auth frames of the next attempt for about 20 seconds. Bring it down
+-	 * here, after the peer is gone and the vdev is stopped: a down while
+-	 * the peer still exists asserts the firmware.
++	/* Bring a station vdev down after it is stopped, whether or not it
++	 * came up, as Qualcomm's own driver does. With a down before the stop,
++	 * at least WCN3990 firmware keeps the radio on the old channel, and
++	 * without a down it holds the Auth frames of the next attempt for
++	 * about 20 seconds. The peer is gone by now: a down while the peer
++	 * still exists asserts the firmware.
+ 	 */
+-	if (arvif->vdev_type == WMI_VDEV_TYPE_STA && !arvif->u.sta.was_up) {
+-		ath10k_dbg(ar, ATH10K_DBG_MAC, "mac vdev %i down (never up)\n",
++	if (arvif->vdev_type == WMI_VDEV_TYPE_STA) {
++		ath10k_dbg(ar, ATH10K_DBG_MAC, "mac vdev %i down after stop\n",
+ 			   arvif->vdev_id);
+ 
+ 		ret = ath10k_wmi_vdev_down(ar, arvif->vdev_id);
+-- 
+2.55.0
+

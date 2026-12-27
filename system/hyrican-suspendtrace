@@ -1,0 +1,26 @@
+#!/bin/sh
+# Diagnostic helper: when the kernel command line contains "suspendtrace"
+# enable/disable the function_graph trace configured by
+# hyrican-suspendtrace.service and streamed to /boot/efi/suspend-trace.log.
+# Gated so daily boots are unaffected. Called by systemd-sleep with
+# $1=pre|post $2=suspend.
+#
+# NOTE: the kernel returns EIO when writing current_tracer while a trace_pipe
+# reader is open. The service configures current_tracer and set_graph_function
+# in ExecStartPre before opening trace_pipe, so this hook must only toggle
+# tracing_on; changing the tracer here would fail every suspend (seen Dec 19).
+case "${1:-}" in
+pre)
+    grep -qw suspendtrace /proc/cmdline || exit 0
+    T=/sys/kernel/tracing
+    [ -d "$T" ] || exit 0
+    printf '1' > "$T/tracing_on"
+    ;;
+post)
+    grep -qw suspendtrace /proc/cmdline || exit 0
+    T=/sys/kernel/tracing
+    [ -d "$T" ] || exit 0
+    printf '0' > "$T/tracing_on"
+    ;;
+esac
+exit 0

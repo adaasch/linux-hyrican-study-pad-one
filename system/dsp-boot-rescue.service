@@ -1,0 +1,11 @@
+[Unit]
+Description=Rescue DSP remoteprocs after initramfs firmware misses
+After=rmtfs.service NetworkManager.service
+Wants=rmtfs.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/dsp-boot-rescue.sh
+
+[Install]
+WantedBy=multi-user.target

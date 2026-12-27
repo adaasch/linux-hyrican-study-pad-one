@@ -1,0 +1,10 @@
+[Unit]
+Description=Switch the LTE radio off while no SIM is inserted
+After=ModemManager.service dsp-boot-rescue.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hyrican-modem-off boot
+
+[Install]
+WantedBy=multi-user.target

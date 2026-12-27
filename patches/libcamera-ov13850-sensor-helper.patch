@@ -1,0 +1,40 @@
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Subject: [PATCH] ipa: libipa: camera_sensor_helper: Add OV13850
+
+The analogue gain of the OV13850 is linear, code 16 is a gain of 1.0. The
+software ISP falls back to the slow AgcMSV algorithm without a sensor
+helper, which takes up to 25 seconds to settle in a dim room. With the
+helper the exposure settles in less than half a second.
+
+The gain model was measured on the rear camera of a Hyrican Study Pad One:
+codes 16, 64, 128 and 248 give a mean of 3.5, 12.5, 24 and 44.5 above the
+black level.
+
+Assisted-by: Claude:claude-opus-5-6
+---
+ src/ipa/libipa/camera_sensor_helper.cpp | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/src/ipa/libipa/camera_sensor_helper.cpp b/src/ipa/libipa/camera_sensor_helper.cpp
+index 72f974e..fafdf33 100644
+--- a/src/ipa/libipa/camera_sensor_helper.cpp
++++ b/src/ipa/libipa/camera_sensor_helper.cpp
+@@ -889,6 +889,16 @@ public:
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("ov8865", CameraSensorHelperOv8865)
+ 
++class CameraSensorHelperOv13850 : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperOv13850()
++	{
++		gain_ = AnalogueGainLinear{ 1, 0, 0, 16 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("ov13850", CameraSensorHelperOv13850)
++
+ class CameraSensorHelperOv13858 : public CameraSensorHelper
+ {
+ public:
+--
+2.55.0

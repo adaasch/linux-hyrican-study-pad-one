@@ -1,0 +1,33 @@
+arm64: dts: qcom: sdm850-hyrican: pull up the tablet-mode switch line
+
+The gpio-keys switch-mode node (tlmm gpio79 -> SW_TABLET_MODE) never
+reported tablet mode reliably: the keyboard drives the line low while
+attached, but with `bias-disable` the line FLOATS once the keyboard is
+detached — the same missing-pull failure class as the EC event line
+(patch 0006). Windows configures this pin with PullUp in its _AEI GpioInt
+descriptor (BTTN, PNP0C60 posture device).
+
+Switch mode_pin_active to bias-pull-up.
+
+Verified live on 2026-07-16 (devmem on TLMM NORTH tile 0x0394F000/4, then
+input layer): attached -> level 0 -> SW_TABLET_MODE=0; detached -> level 1
+-> SW_TABLET_MODE=1 on the gpio-keys input device, both directions.
+
+NewWheat's MateBook E 2019 dts has the identical bug — upstream-worthy.
+
+Applies on top of 0007 (panel backlight).
+
+--- a/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts
++++ b/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts
+@@ -974,7 +974,12 @@
+ 	mode_pin_active: mode-pin-state {
+ 		pins = "gpio79";
+ 		function = "gpio";
+-		bias-disable;
++		/*
++		 * The keyboard drives the line low when attached; detached it
++		 * floats (Windows _AEI uses PullUp here too). Without the pull
++		 * the tablet-mode state is undefined when the keyboard is off.
++		 */
++		bias-pull-up;
+ 	};

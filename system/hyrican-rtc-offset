@@ -1,0 +1,77 @@
+#!/usr/bin/python3
+"""Keep the RTC offset on disk.
+
+The PMIC counter is read-only for Linux. rtc-pm8xxx stores the offset in the
+UEFI variable RTCInfo, but on this tablet the firmware forgets that write when
+it restarts, so the clock starts with an old offset every time.
+
+  restore  at boot: clock = counter + saved offset, only ever forwards
+  save     when the time is NTP synchronized: remember the offset
+"""
+import os, struct, sys, time
+
+VAR = '/sys/firmware/efi/efivars/RTCInfo-882f8c2b-9646-435f-8de5-f208ff80c1bd'
+RTC = '/sys/class/rtc/rtc0/'
+STATE = '/var/lib/hyrican-rtc-offset'
+RUN = '/run/hyrican-rtc-base'
+GPS = 315964800  # GPS epoch in Unix time
+
+
+def boottime():
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def counter():
+    """PMIC counter now. The variable matches the driver's offset only until
+    the driver changes it, so read both once per boot and extrapolate."""
+    try:
+        base = float(open(RUN).read())
+    except (OSError, ValueError):
+        if 'pm8xxx' not in open(RTC + 'name').read():
+            sys.exit('rtc0 is not the PMIC clock')
+        with open(VAR, 'rb') as f:
+            offset = struct.unpack('<I', f.read()[4:8])[0] + GPS
+        base = int(open(RTC + 'since_epoch').read()) - offset - boottime()
+        with open(RUN, 'w') as f:
+            f.write(repr(base))
+    return base + boottime()
+
+
+def restore():
+    for _ in range(30):  # the driver is a module on some kernels
+        if os.path.exists(RTC + 'since_epoch'):
+            break
+        time.sleep(0.1)
+    raw = counter()
+    try:
+        offset = float(open(STATE).read())
+    except (OSError, ValueError):
+        return print('no saved offset yet')
+    diff = raw + offset - time.time()
+    if diff < 1:
+        return print('clock kept, saved offset is %.0f s behind' % -diff)
+    if diff > 3 * 365 * 86400:
+        return print('ignored, saved offset is %.0f days ahead' % (diff / 86400))
+    time.clock_settime(time.CLOCK_REALTIME, raw + offset)
+    print('clock moved forward by %.0f s' % diff)
+
+
+def save():
+    raw = counter()
+    if not os.path.exists('/run/systemd/timesync/synchronized'):
+        return print('not synchronized, nothing saved')
+    offset = time.time() - raw
+    try:
+        if abs(float(open(STATE).read()) - offset) < 2:
+            return
+    except (OSError, ValueError):
+        pass
+    with open(STATE + '.tmp', 'w') as f:
+        f.write('%.0f\n' % offset)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(STATE + '.tmp', STATE)
+    print('saved offset %.0f' % offset)
+
+
+{'restore': restore, 'save': save}[sys.argv[1]]()

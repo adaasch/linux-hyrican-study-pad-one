@@ -1,0 +1,78 @@
+From f929cbdbe2cac6fd86c78ad98e57db16d3d1958c Mon Sep 17 00:00:00 2001
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 10:33:15 +0000
+Subject: [PATCH] platform: arm64: huawei-planck-ec: keep the interrupt off
+ during suspend
+
+Device interrupts are re-enabled at the end of the noirq resume phase. If
+the EC raised an event during sleep, the handler then starts an I2C
+transfer about 30 ms later, while the I2C controller's parent (geniqup)
+only resumes after about 170 ms. The SoC hangs on that access and the
+watchdog resets it.
+
+A trace of a hang ends in exactly this transfer. Three earlier hangs died
+at the same point of the resume, and 12 good resumes in the traced run had
+no EC interrupt there.
+
+Disable the interrupt before devices suspend and enable it again once all
+of them have resumed. The line is level triggered, so events that arrive
+in between are handled afterwards.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/platform/arm64/huawei-planck-ec.c | 25 +++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/drivers/platform/arm64/huawei-planck-ec.c b/drivers/platform/arm64/huawei-planck-ec.c
+index b6a8c48c8..beac04b46 100755
+--- a/drivers/platform/arm64/huawei-planck-ec.c
++++ b/drivers/platform/arm64/huawei-planck-ec.c
+@@ -14,6 +14,7 @@
+ #include <linux/jiffies.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
++#include <linux/pm.h>
+ #include <linux/power_supply.h>
+ #include <linux/string.h>
+ #include <linux/unaligned.h>
+@@ -910,6 +911,29 @@ static void planck_ec_remove(struct i2c_client *client)
+ 	ucsi_destroy(ec->ucsi);
+ }
+ 
++/*
++ * The interrupt handler talks to the EC over I2C. Device interrupts are
++ * re-enabled long before the I2C controller's parent has resumed, and a
++ * transfer in that window hangs the SoC. Keep the interrupt off until all
++ * devices are back. The line is level triggered and the EC holds it until the
++ * event is read, so nothing is lost, and it can still wake the system.
++ */
++static int planck_ec_pm_prepare(struct device *dev)
++{
++	disable_irq(to_i2c_client(dev)->irq);
++	return 0;
++}
++
++static void planck_ec_pm_complete(struct device *dev)
++{
++	enable_irq(to_i2c_client(dev)->irq);
++}
++
++static const struct dev_pm_ops planck_ec_pm_ops = {
++	.prepare = pm_sleep_ptr(planck_ec_pm_prepare),
++	.complete = pm_sleep_ptr(planck_ec_pm_complete),
++};
++
+ static const struct i2c_device_id planck_ec_id[] = {
+ 	{ "huawei-planck-ec", },
+ 	{ }
+@@ -926,6 +950,7 @@ static struct i2c_driver planck_ec_driver = {
+ 	.driver = {
+ 		.name = "huawei-planck-ec",
+ 		.of_match_table = planck_ec_of_match,
++		.pm = pm_sleep_ptr(&planck_ec_pm_ops),
+ 	},
+ 	.probe = planck_ec_probe,
+ 	.remove = planck_ec_remove,
+-- 
+2.55.0
+

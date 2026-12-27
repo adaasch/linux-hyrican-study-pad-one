@@ -1,0 +1,35 @@
+From 6cc6987f01ca5e9eff42541fb3d87361b1397489 Mon Sep 17 00:00:00 2001
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 17:25:45 +0000
+Subject: [PATCH 23/24] arm64: dts: qcom: sdm845: add the camss interconnects
+
+Used by "media: qcom: camss: request bandwidth on SDM845".
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm64/boot/dts/qcom/sdm845.dtsi | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sdm845.dtsi b/arch/arm64/boot/dts/qcom/sdm845.dtsi
+index 523069c26d..37307427fb 100644
+--- a/arch/arm64/boot/dts/qcom/sdm845.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm845.dtsi
+@@ -4543,6 +4543,15 @@ camss: camss@acb3000 {
+ 				 <&apps_smmu 0x0c08 0x0>,
+ 				 <&apps_smmu 0x0c10 0x8>;
+ 
++			interconnects = <&gladiator_noc MASTER_APPSS_PROC 0 &config_noc SLAVE_CAMERA_CFG 0>,
++					<&mmss_noc MASTER_CAMNOC_HF0 0 &mem_noc SLAVE_EBI1 0>,
++					<&mmss_noc MASTER_CAMNOC_HF1 0 &mem_noc SLAVE_EBI1 0>,
++					<&mmss_noc MASTER_CAMNOC_SF 0 &mem_noc SLAVE_EBI1 0>;
++			interconnect-names = "cam_ahb",
++					     "cam_hf_0_mnoc",
++					     "cam_hf_1_mnoc",
++					     "cam_sf_mnoc";
++
+ 			status = "disabled";
+ 
+ 			ports {
+-- 
+2.55.0
+

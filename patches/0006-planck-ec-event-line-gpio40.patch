@@ -1,0 +1,53 @@
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Subject: [PATCH] arm64: dts: qcom: sdm850-hyrican: fix EC interrupt line (gpio24 -> gpio40)
+
+The planck-EC interrupt was pointed at tlmm gpio24 with bias-disable.
+The EC never drives that pin (Windows ACPI lists it as an on-demand
+GpioIo status line, pin 0x0018); left floating it reads low, so the
+level-low IRQ fired permanently (~33/s) and the driver degenerated into
+an accidental 33 Hz poller hammering i2c-7 from early boot through the
+udev-coldplug window (implicated in the coldplug SError/UCSI
+PPM-init-timeout death class, the per-boot -ENXIO event-read failure,
+and phantom EC traffic on every suspend entry).
+
+The real event line is tlmm gpio40: idle high, driven low while the
+EC event queue is non-empty, released when events are consumed —
+matching the vendor _AEI descriptor
+GpioInt(Level, ActiveLow, ExclusiveAndWake, PullUp) {0x0140}.
+Established empirically by freezing event consumption and diff-scanning
+all TLMM GPIO input levels with an event pending. Configure the pin
+with bias-pull-up per the Windows descriptor (the pull keeps the line
+deasserted if the EC ever tri-states it).
+
+gpio40 is PDC-wake-capable (sdm845_pdc_map {40, 47}); arming irq wake
+in the driver is a follow-up.
+
+Base: sdm850-hyrican.dts as deployed 2026-06-14 (incl. aif2cap link),
+i.e. apply after 0004 + the SLIM WCD Capture dai-link addition.
+
+--- a/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts
++++ b/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts
+@@ -641,7 +641,7 @@
+ 	embedded_controller: ec@76 {
+ 		compatible = "huawei,planck-ec";
+ 		reg = <0x76>;
+-		interrupts-extended = <&tlmm 24 IRQ_TYPE_LEVEL_LOW>;
++		interrupts-extended = <&tlmm 40 IRQ_TYPE_LEVEL_LOW>;
+ 		wakeup-source;
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&ec_int_default>;
+@@ -948,12 +948,12 @@
+ 			       <81 4>; /* SPI (fingerprint reader) */
+
+ 	ec_int_default: ec-int-default-state {
+-		pins = "gpio24";
++		pins = "gpio40";
+ 		function = "gpio";
+
+ 		drive-strength = <2>;
+ 		input-enable;
+-		bias-disable;
++		bias-pull-up;
+ 	};
+
+ 	cam_indicator_en: cam-indicator-en-state {

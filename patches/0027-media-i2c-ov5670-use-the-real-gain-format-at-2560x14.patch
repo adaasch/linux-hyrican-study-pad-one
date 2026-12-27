@@ -1,0 +1,30 @@
+From 1d41372a9acc5e7fe318c2463d49bbf952aacc97 Mon Sep 17 00:00:00 2001
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 19:19:45 +0000
+Subject: [PATCH 27/28] media: i2c: ov5670: use the real gain format at
+ 2560x1440 too
+
+The table for 2560x1440 leaves 0x3503 at 0x04, so the sensor reads the gain register as raw sensor gain bits. Gain 8191 then gives a black picture, 1024 and 2048 a nearly black one. All other tables set it back to 0x00 at the end.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/media/i2c/ov5670.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/media/i2c/ov5670.c b/drivers/media/i2c/ov5670.c
+index 04b3183b7b..6347724812 100644
+--- a/drivers/media/i2c/ov5670.c
++++ b/drivers/media/i2c/ov5670.c
+@@ -1219,7 +1219,8 @@ static const struct ov5670_reg mode_2560x1440_regs[] = {
+ 	{0x5794, 0xa3},
+ 	{0x5045, 0x05},
+ 	{0x4003, 0x40},
+-	{0x5048, 0x40}
++	{0x5048, 0x40},
++	{0x3503, 0x00},
+ };
+ 
+ static const struct ov5670_reg mode_1280x720_regs[] = {
+-- 
+2.55.0
+

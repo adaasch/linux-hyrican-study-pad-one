@@ -1,0 +1,77 @@
+#!/bin/sh
+# Boot monitor for the Study Pad One.
+#   watch   started early by hyrican-bootwatch.service: records the boot and, if it
+#           has not completed after 30 s, dumps what systemd and blocked tasks wait for
+#   ok      started once the boot has completed
+#   report  (default) boots and hangs, by cold start and restart
+LOG=${BOOTLOG:-/var/log/hyrican-boots.log}; FLAG=${BOOTFLAG:-/run/hyrican-boot-ok}
+T1=${BOOTT1:-30}; T2=${BOOTT2:-45}; DUMPDIR=${BOOTDUMP:-/var/log}
+PON=/var/lib/pon-logger/history.log
+ID=$(cut -c1-8 /proc/sys/kernel/random/boot_id)
+up() { cut -d. -f1 /proc/uptime; }
+rec() { echo "$ID $(date +%FT%T) up=$(up) $*" >>"$LOG"; sync "$LOG"; }
+
+# pon-logger reads the PMIC reset reasons once per boot; its last line is ours
+# as soon as the file is newer than our own start marker.
+start_type() {
+	[ "$PON" -nt /run/hyrican-bootwatch.start ] || { echo unknown; return; }
+	l=$(tail -n 1 "$PON" | tr -d '\000')
+	case "$l" in
+	*"WARM_RESET_REASON1=0x00"*) case "$l" in
+		*"PON_REASON1=0x01 "*) echo restart ;;
+		*) echo cold ;;
+		esac ;;
+	*) echo after-hang ;;
+	esac
+}
+
+task() { # pid
+	[ -d "/proc/$1" ] || return
+	echo "== $1 $(cat "/proc/$1/comm") state=$(sed 's/.*) //; s/ .*//' "/proc/$1/stat") wchan=$(cat "/proc/$1/wchan") syscall=$(cat "/proc/$1/syscall")"
+	cat "/proc/$1/stack"
+}
+
+dump() {
+	f="$DUMPDIR/hyrican-bootstall-$ID.txt"
+	{
+		echo "#### boot $ID stalled, uptime $(cat /proc/uptime)"
+		task 1
+		for p in /proc/[0-9]*; do
+			p=${p#/proc/}; [ "$p" = 1 ] && continue
+			s=$(sed 's/.*) //; s/ .*//' "/proc/$p/stat" 2>/dev/null)
+			c=$(cat "/proc/$p/comm" 2>/dev/null)
+			case "$s:$c" in D:*|*:plymouth*|*:systemd*|*:udevadm|*:'(udev-worker)') task "$p" ;; esac
+		done
+	} >/run/bootstall 2>/dev/null
+	while IFS= read -r l; do echo "<2>bootwatch: $l" >/dev/kmsg; done </run/bootstall
+	echo w >/proc/sysrq-trigger
+	cat /run/bootstall >>"$f"; sync "$f"
+}
+
+case "${1:-report}" in
+watch)
+	: >/run/hyrican-bootwatch.start; rec start; t=
+	while [ "$(up)" -lt "$T1" ]; do
+		[ -n "$t" ] || { t=$(start_type); [ "$t" = unknown ] && t= || rec "type $t"; }
+		[ -e "$FLAG" ] && [ -n "$t" ] && exit 0
+		sleep 1
+	done
+	[ -e "$FLAG" ] && exit 0
+	rec stall; dump
+	while [ "$(up)" -lt "$T2" ]; do sleep 1; done
+	[ -e "$FLAG" ] && { rec "late, not hung"; exit 0; }
+	dump ;;
+ok)
+	: >"$FLAG"; rec ok ;;
+report)
+	[ -r "$LOG" ] || { echo "no boots recorded yet"; exit 0; }
+	awk -v me="$ID" '
+	{ id=$1; if(!(id in seen)){seen[id]=1; n++; order[n]=id; when[id]=$2} }
+	$4=="type"{type[id]=$5} $4=="ok"||$4=="late,"{ok[id]=1} $4=="stall"{stall[id]=1}
+	END{ for(i=1;i<=n;i++){ id=order[i]; t=(id in type)?type[id]:"unknown"; tot[t]++
+		if(!(id in ok) && id!=me){ h[t]++; list=list sprintf("  %s  %s  %-10s %s\n",when[id],id,t,(id in stall)?"stuck, see /var/log/hyrican-bootstall-" id ".txt":"died suddenly, see /boot/efi/flight.log") } }
+	printf "%-12s %6s %6s\n","start type","boots","hangs"
+	split("cold restart after-hang unknown",o," "); for(k=1;k<=4;k++) if(tot[o[k]]) printf "%-12s %6d %6d\n",o[k],tot[o[k]],h[o[k]]
+	if(list!="") printf "Hangs:\n%s",list }' "$LOG" ;;
+*) echo "usage: $0 [report]"; exit 1 ;;
+esac

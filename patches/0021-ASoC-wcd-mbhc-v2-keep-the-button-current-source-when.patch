@@ -1,0 +1,29 @@
+From 01690a8a6535cbc1d654fbbc322f6a8ff78bcb2f Mon Sep 17 00:00:00 2001
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 16:17:33 +0000
+Subject: [PATCH 21/21] ASoC: wcd-mbhc-v2: keep the button current source when
+ micbias goes off
+
+d74e7ac86e made this depend on micbias_enabled, which is only set during plug detection. When a recording stream releases micbias later, nothing feeds the mic line any more and button presses raise no interrupt. Enable the current source every time, as mainline does.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sound/soc/codecs/wcd-mbhc-v2.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/sound/soc/codecs/wcd-mbhc-v2.c b/sound/soc/codecs/wcd-mbhc-v2.c
+index 0a77067402..6be8f6a384 100644
+--- a/sound/soc/codecs/wcd-mbhc-v2.c
++++ b/sound/soc/codecs/wcd-mbhc-v2.c
+@@ -211,7 +211,7 @@ int wcd_mbhc_event_notify(struct wcd_mbhc *mbhc, unsigned long event)
+ 		 * make sure current source is enabled so as to detect
+ 		 * button press/release events
+ 		 */
+-		if (mbhc->mbhc_cb->mbhc_micbias_control && mbhc->micbias_enabled) {
++		if (mbhc->mbhc_cb->mbhc_micbias_control) {
+ 			if (wcd_mbhc_read_field(mbhc, WCD_MBHC_FSM_EN))
+ 				wcd_mbhc_write_field(mbhc, WCD_MBHC_BTN_ISRC_CTL, 3);
+ 		}
+-- 
+2.55.0
+

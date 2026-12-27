@@ -1,0 +1,15 @@
+#!/bin/sh
+# Keep every archived crash log. systemd-pstore always uses the same names, so the next
+# crash would overwrite them: rename each fresh one to NAME.saved-TIME-BOOT, never over an
+# existing file. Usage: hyrican-pstore-keep [directory]
+cd "${1:-/var/lib/systemd/pstore}" 2>/dev/null || exit 0
+s=saved-$(date +%s)-$(cut -c1-8 /proc/sys/kernel/random/boot_id)
+for f in *-ramoops-*; do
+	[ -f "$f" ] || continue
+	case "$f" in *.saved-*) continue ;; esac
+	t=$f.$s; n=1
+	while [ -e "$t" ]; do t=$f.$s.$n; n=$((n + 1)); done
+	mv -n "$f" "$t"
+done
+# Boots in a crash loop die before the data reaches the disk
+sync

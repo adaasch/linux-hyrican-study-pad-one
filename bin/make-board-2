@@ -1,0 +1,8 @@
+#!/usr/bin/python3
+"""make-board-2 bdwlan.bin board-2.bin : Wi-Fi calibration for ath10k (WCN3990) from the file bdwlan.bin of the Windows driver (qcwlan*850).
+Install as /lib/firmware/ath10k/WCN3990/hw1.0/board-2.bin (keep the old one)."""
+import struct,sys
+NAMES=['bus=snoc,qmi-board-id=ff,qmi-chip-id=30214,variant=Huawei_Planck','bus=snoc,qmi-board-id=ff,qmi-chip-id=30214','bus=snoc,qmi-board-id=ff,variant=Huawei_Planck','bus=snoc,qmi-board-id=ff']
+def ie(i,d): return struct.pack('<II',i,len(d))+d+b'\0'*(-len(d)%4)
+d=open(sys.argv[1],'rb').read(); assert len(d)==19152,'this is not the bdwlan.bin of the WCN3990'; m=b'QCA-ATH10K-BOARD\0'; m+=b'\0'*(-len(m)%4)
+open(sys.argv[2],'wb').write(m+ie(0,b''.join(ie(0,n.encode()) for n in NAMES)+ie(1,d))); print('written',sys.argv[2],'for',', '.join(NAMES))

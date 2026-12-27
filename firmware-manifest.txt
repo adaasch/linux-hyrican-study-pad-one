@@ -1,0 +1,25 @@
+# firmware of the tablet: sha256, path below /lib/firmware, source. State 2026-12-27. The files are not in this folder.
+01b16c62f4ebfea9e445359582e8c8b4e9ec5285888b94c672886aa21abf4f66  hyrican.edid                                       firmware-json/
+92bf55f9dc82eb51b4630e19367dd2a6684a701b6104e7f2f02e51743f9f5e82  ath10k/WCN3990/hw1.0/board-2.bin                   bin/make-board-2 and bdwlan.bin of the Windows driver qcwlan*850
+5a2be7e78fea5997be65af401e13d5a0832b960680c73b08a4a4359765441db6  ath10k/WCN3990/hw1.0/firmware-5.bin                Debian firmware-lenovo plus the mfp bit, system/ath10k-mfp-bit
+37312bd8f03a7d49d25fd022c6f46615597ae287e7697b6b4cc637980eadfc53  ath10k/WCN3990/hw1.0/wlanmdsp.mbn                  Windows: qcsubsys850.inf_arm64_3b108c5bff2cd2d0
+86ac0d816083861cbee62093b3ceab08b3210973c6b7615d3fb25dbcebf6d0d4  qca/crbtfw21.tlv                                   Windows: qcbtfmuart850.inf_arm64_36725a1625e14e87
+18cc38fff25a6a56bc163f1874184da93d90882dc047c9f0c534ed9888c543b3  qca/crnv21.bin                                     Windows: qcbtfmuart850.inf_arm64_36725a1625e14e87
+14ed2f721c8bdb8ae5b74b016e921ab38ab2ed10c15d44d05f9f19d1504a70cc  qcom/sdm850/HUAWEI/AL09/adspr.jsn                  firmware-json/
+d6c6376f53e5449eb4f7b9e5a30679ebc2a9afaad28c13ff171f979e7b1af1f6  qcom/sdm850/HUAWEI/AL09/adspua.jsn                 Debian firmware-lenovo, LENOVO/81JL
+15e148599165b38f68e62302d63c87caa5f0b164deb81aa419bbb4ecf920bc4b  qcom/sdm850/HUAWEI/AL09/cdspr.jsn                  Debian firmware-lenovo, LENOVO/81JL
+5ca8f516d490afbf1b2bacd7273db59173680b78d530f3aa7799c2025b06bd83  qcom/sdm850/HUAWEI/AL09/modemr.jsn                 firmware-json/
+e75d94b61df3e86c5b3f7a976d93f726cb85f2b897a8ea80a0924b9bb9c1a3bf  qcom/sdm850/HUAWEI/AL09/modemuw.jsn                Debian firmware-lenovo, LENOVO/81JL
+60cd0ea06fb34f434e540f81a49455424614a22b834dcb5a1f359e74895e1305  qcom/sdm850/HUAWEI/AL09/ipa_fws.elf                Windows: qcipa850.inf_arm64_559e3ef75d93a85f
+ebf60a1bc691ccdc06453682aab37bb413778c7c082a4a80be1af9bd73278063  qcom/sdm850/HUAWEI/AL09/qcadsp850.mbn              Windows: qcsubsys850.inf_arm64_4ba468ad9ecfbe46
+5718caa634a1d94931ab21c166bc30346f33eea839be7a95671ac39416b87e9b  qcom/sdm850/HUAWEI/AL09/qccdsp850.mbn              Windows: qcsubsys850.inf_arm64_4ba468ad9ecfbe46
+80a778772e76859d3be2f440b5e5469f948eff71d1b6b25c060db3e7d74a2bf9  qcom/sdm850/HUAWEI/AL09/qcdsp1v2850.mbn            Windows: qcsubsys850.inf_arm64_3b108c5bff2cd2d0
+7d200e2b4ab65f8de313d0155fc59ecc2766055bc22c7e8ba20b3b35513738d7  qcom/sdm850/HUAWEI/AL09/qcdsp1v2850_nm.mbn         Windows: qcsubsys850.inf_arm64_4ba468ad9ecfbe46
+eb1a55141ce090aa39dd97e5ac1756033d139a7a51b4826fca4eabe766af2bc9  qcom/sdm850/HUAWEI/AL09/qcdsp2850.mbn              Windows: qcsubsys850.inf_arm64_3b108c5bff2cd2d0
+c4fd0d279cbda723dcfc53a02652314625ea72f2784097f7d8af55b4b9e3c3a8  qcom/sdm850/HUAWEI/AL09/qcdsp2850_nm.mbn           Windows: qcsubsys850.inf_arm64_4ba468ad9ecfbe46
+c29a73c94c68bf8ee14e0b2231994f9ea6058fad5bc58e0ccffc637e70aa6c06  qcom/sdm850/HUAWEI/AL09/qcdxkmsuc850.mbn           Debian firmware-lenovo, LENOVO/81JL
+39261e7118d8edf5b7a88a965b4257ce3af8a6a21b6ecde592f0cad2ea0228f7  qcom/sdm850/HUAWEI/AL09/qcslpi850_cls.mbn          Windows: qcsubsys850.inf_arm64_4ba468ad9ecfbe46
+08c1e72e302f76c6cc939d99a08ab8216a91fa1a995075ad9eabfb82d475c4ab  qcom/sdm850/HUAWEI/AL09/qcslpi850.mbn              Windows: qcsubsys850.inf_arm64_4ba468ad9ecfbe46
+55a318ed122a0163a499805699b1b74a60dde6fe68e82aad3a8082cf58844a3a  qcom/sdm850/HUAWEI/AL09/qcvss850.mbn               Debian firmware-lenovo, LENOVO/81JL
+37312bd8f03a7d49d25fd022c6f46615597ae287e7697b6b4cc637980eadfc53  qcom/sdm850/HUAWEI/AL09/wlanmdsp.mbn               Windows: qcsubsys850.inf_arm64_3b108c5bff2cd2d0
+# modem settings: 253 files in qcom/sdm850/HUAWEI/AL09/modem_pr, from the Windows package mcfg_subsys_ext850, rename with bin/mcfg

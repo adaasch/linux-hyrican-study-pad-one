@@ -1,0 +1,53 @@
+1 CUST_HW_DEFAULT 12440
+2 DR_DSDS-7+7_mode-MDM9x55 16340
+3 SR_DSDS-7+7_mode-MDM9x55 16340
+4 SS-MDM9x55 15380
+5 DR_DSDS-7+7_mode-MDM9x55_Fusion 16128
+6 SR_DSDS-7+7_mode-MDM9x55_Fusion 16128
+7 SS-MDM9x55_Fusion 15180
+8 cmcc_subsidized-MSM8998 22164
+9 DR_DSDS-LA-7+7_mode-MSM8998 16380
+10 SR_DSDS-LA-7+7_mode-MSM8998 16380
+11 SS-LA-MSM8998 15420
+12 SR_DSDS-WD-7+7_mode-MSM8998 18824
+13 SS-WD-MSM8998 18152
+14 DR_DSDS-WP8-7+7_mode-MSM8998 16420
+15 SR_DSDS-WP8-7+7_mode-MSM8998 16420
+16 SS-WP8-MSM8998 15856
+17 cmcc_subsidized-SDM660 22296
+18 SR_DSDS-LA-7+7_mode-SDM660 16512
+19 SS-LA-SDM660 15408
+20 cmcc_subsidized-SDM670 22296
+21 SR_DSDS-LA-7+7_mode-SDM670 16512
+22 SS-LA-SDM670 15408
+23 cmcc_subsidized-SDM845 22160
+24 SR_DSDS-LA-7+7_mode-SDM845 16380
+25 SS-LA-SDM845 15420
+26 SR_DSDS-WD-7+7_mode-SDM845 18804
+27 SS-WD-SDM845 18132
+28 SR_DSDS-WP8-7+7_mode-SDM845 16420
+29 SS-WP8-SDM845 15856
+30 SR_DSDS-WD-7+7_mode-SDM850 18804
+31 DSSA-WD-SDM850 18196
+32 SS-WD-SDM850 18132
+33 DR_DSDS-7+7_mode-SDX20M_Fusion 16132
+34 SR_DSDS-7+7_mode-SDX20M_Fusion 16132
+35 SS-SDX20M_Fusion 15184
+36 SR_DSDS-7+7_mode-SDX20 16336
+37 SS-SDX20 15376
+---HWLIST---
+mcfg_hw/generic/common/MSM8998/WD/SS/mcfg_hw.mbn
+mcfg_hw/generic/common/MSM8998/WD/7+7_mode/SR_DSDS/mcfg_hw.mbn
+mcfg_hw/generic/common/MSM8998/WP8/SS/mcfg_hw.mbn
+mcfg_hw/generic/common/MSM8998/WP8/7+7_mode/SR_DSDS/mcfg_hw.mbn
+mcfg_hw/generic/common/MSM8998/cmcc_subsidized/SR_DSDS/mcfg_hw.mbn
+mcfg_hw/generic/common/SDM670/cmcc_subsidized/SR_DSDS/mcfg_hw.mbn
+mcfg_hw/generic/common/SDM660/cmcc_subsidized/SR_DSDS/mcfg_hw.mbn
+mcfg_hw/generic/common/SDM845/WD/SS/mcfg_hw.mbn
+mcfg_hw/generic/common/SDM845/WD/7+7_mode/SR_DSDS/mcfg_hw.mbn
+mcfg_hw/generic/common/SDM845/WP8/SS/mcfg_hw.mbn
+mcfg_hw/generic/common/SDM845/WP8/7+7_mode/SR_DSDS/mcfg_hw.mbn
+mcfg_hw/generic/common/SDM845/cmcc_subsidized/SR_DSDS/mcfg_hw.mbn
+mcfg_hw/generic/common/SDM850/WD/7+7_mode/SR_DSDS/mcfg_hw.mbn
+mcfg_hw/generic/common/SDM850/WD/DSSA/mcfg_hw.mbn
+mcfg_hw/generic/common/SDM850/WD/SS/mcfg_hw.mbn

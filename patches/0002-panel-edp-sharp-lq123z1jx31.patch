@@ -1,0 +1,49 @@
+diff --git a/drivers/gpu/drm/panel/panel-edp.c b/drivers/gpu/drm/panel/panel-edp.c
+index 497dcd48f..177ff404f 100644
+--- a/drivers/gpu/drm/panel/panel-edp.c
++++ b/drivers/gpu/drm/panel/panel-edp.c
+@@ -1638,6 +1638,34 @@ static const struct panel_desc sharp_lq123p1jx31 = {
+ 	},
+ };
+ 
++static const struct drm_display_mode sharp_LQ123Z1JX31_modes = {
++	.clock = 358150,
++	.hdisplay = 2880,
++	.hsync_start = 2880 + 48,
++	.hsync_end = 2880 + 48 + 32,
++	.htotal = 2880 + 48 + 32 + 80,
++	.vdisplay = 1920,
++	.vsync_start = 1920 + 3,
++	.vsync_end = 1920 + 3 + 10,
++	.vtotal = 1920 + 3 + 10 + 31,
++	.flags = DRM_MODE_FLAG_NHSYNC | DRM_MODE_FLAG_NVSYNC,
++};
++
++static const struct panel_desc sharp_LQ123Z1JX31 = {
++	.modes = &sharp_LQ123Z1JX31_modes,
++	.num_modes = 1,
++	.bpc = 8,
++	.size = {
++		.width = 259,
++		.height = 173,
++	},
++	.delay = {
++		.hpd_reliable = 110,
++		.enable = 50,
++		.unprepare = 550,
++	},
++};
++
+ static const struct of_device_id platform_of_match[] = {
+ 	{
+ 		/* Must be first */
+@@ -1731,6 +1759,9 @@ static const struct of_device_id platform_of_match[] = {
+ 	}, {
+ 		.compatible = "sharp,lq123p1jx31",
+ 		.data = &sharp_lq123p1jx31,
++	},{
++		.compatible = "sharp,lq123z1jx31",
++		.data = &sharp_LQ123Z1JX31,
+ 	}, {
+ 		/* sentinel */
+ 	}

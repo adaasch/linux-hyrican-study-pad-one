@@ -1,0 +1,35 @@
+#!/bin/sh
+# Flight recorder: stream /dev/kmsg to the ESP with sync writes so the
+# kernel log survives a hard hang + forced power-off (DDR wipe).
+# Runs in init-top, BEFORE udev coldplug. Gated by 'flightrec' on cmdline.
+# Finds the ESP by fs UUID -- LUN enumeration order differs between kernels.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0;; esac
+
+grep -qw flightrec /proc/cmdline || exit 0
+
+echo "flightrec: gate passed" > /dev/kmsg
+modprobe vfat 2>/dev/null || true
+mkdir -p /flightrec
+
+esp=""
+i=0
+while [ -z "$esp" ] && [ "$i" -lt 60 ]; do
+  esp=$(blkid 2>/dev/null | grep -i '1229-1FB1' | cut -d: -f1)
+  [ -z "$esp" ] && sleep 1
+  i=$((i+1))
+done
+echo "flightrec: esp='$esp' after ${i} tries" > /dev/kmsg
+[ -n "$esp" ] || exit 0
+
+if mount -t vfat -o sync "$esp" /flightrec; then
+  echo "flightrec: mount OK ($esp)" > /dev/kmsg
+else
+  echo "flightrec: mount FAILED ($esp)" > /dev/kmsg
+  exit 0
+fi
+echo "=== FLIGHTREC ARMED uptime=$(cat /proc/uptime) esp=$esp ===" >> /flightrec/flight.log
+echo "flightrec: armed, streaming" > /dev/kmsg
+cat /dev/kmsg >> /flightrec/flight.log 2>/dev/null &
+exit 0

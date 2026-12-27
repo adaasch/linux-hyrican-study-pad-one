@@ -1,0 +1,15 @@
+[Unit]
+Description=Screen off before sleep, on after it
+Before=sleep.target
+StopWhenUnneeded=yes
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=15
+ExecStart=-/usr/local/sbin/hyrican-screen-off off
+ExecStop=-/usr/local/sbin/hyrican-screen-off on
+
+[Install]
+WantedBy=sleep.target

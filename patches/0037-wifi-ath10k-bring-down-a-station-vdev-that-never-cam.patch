@@ -1,0 +1,157 @@
+From fcfa417164483e5360e5df5710d8772a07483129 Mon Sep 17 00:00:00 2001
+From: Shunsuke Nagashima <shunsuke@nagashi.ma>
+Date: Wed, 9 Dec 2026 03:34:06 -0800
+Subject: [PATCH 37/38] wifi: ath10k: bring down a station vdev that never came
+ up
+
+When a connection attempt fails before the station vdev is brought up
+(authentication timeout, SAE failure, association rejected, or an Auth
+burst the AP never acknowledged), mac80211 removes the AP station and
+unassigns the channel context. ath10k deletes the peer and sends
+WMI_VDEV_STOP, but no WMI_VDEV_DOWN: for a station vdev that never came
+up, the down would only come from ath10k_bss_disassoc(), which a failed
+connection attempt never reaches.
+
+On WCN3990 firmware WLAN.HL.2.0.c10-00459 and c10-00236, the Auth frames
+of the next attempt on the same vdev are then not transmitted
+(management tx completion status "discard") until about 20 s after the
+first Auth frame of the failed attempt. In sniffer captures, 241 such
+holds ended 19.94-20.03 s after that frame. Some lasted longer (in one
+overnight run, 29 of 226 had not ended when the cycle ended), for
+example when user space gave up on the attempt during the hold. Probe
+requests still go out. The state belongs to the vdev: an attempt to
+another network (another BSS on the same AP) on the same vdev was held
+too (2 of 2), and re-creating the vdev cleared it (2 of 2). This happens
+on WPA2 networks as well as WPA3. An older firmware build,
+WLAN.HL.2.0-01387, did not hold the frames (0 of 7 reconnects after
+status 30).
+
+With the stock driver in its production configuration, a reconnect after
+an association rejection with status 30 took 24.3 and 24.4 s (2 of 2).
+In an overnight run of PMF connections on the stock driver, using a
+local firmware-5.bin with the MFP feature bit set (so that ath10k sets
+the PMF peer flag), 142 of 6946 connection cycles failed, and every one
+of the 142 failures included such a hold.
+
+Until commit 077efc8c42e8 ("ath10k: clean up sta auth/assoc code")
+ath10k_bss_disassoc() ran on every AP station removal and sent
+VDEV_STOP followed by VDEV_DOWN, with the comment "If we don't call
+VDEV-DOWN after VDEV-STOP FW will remain active". That commit moved
+the stop to the station removal (today the channel context
+unassignment) and kept the down only for the disassociation, so a
+station vdev that never came up has been stopped without a down ever
+since. ath12k_mac_station_remove() still sends the down on every
+station removal of a station vdev, whether or not it came up.
+
+Remember whether the vdev has been brought up since it was last
+started and, in ath10k_mac_op_unassign_vif_chanctx(), send
+WMI_VDEV_DOWN after WMI_VDEV_STOP for a station vdev that never came
+up. Checking is_up alone would not do: ath10k_bss_disassoc() clears
+it after sending its own down, so every normal disconnect would get a
+second down. Normal disconnects, where the vdev was up, are not changed.
+The order matters: the down has to follow the peer deletion and the
+stop, because on this firmware a down while the peer still exists
+makes the firmware assert. AP, IBSS and monitor vdevs are not touched.
+Nothing in the change is specific to WCN3990, but only WCN3990 was
+tested.
+
+With this patch alone in the production configuration (no ath10k
+debug), 6 of 6 reconnects after an association rejection with status 30
+took 6.8-9.2 s. Sniffer captures showed every Auth frame of the next
+attempt on the air at once, with none held. All 105 WPA3 cycles (103
+with a status-30 rejection first) and all 50 WPA2 cycles connected,
+with no kernel WARN. Link loss during a pending association (3 of 3),
+rfkill, AP mode, and an SAE password mismatch with a firmware file
+having the MFP feature bit also worked. A further 480 cycles, half
+WPA3 and half WPA2, all connected.
+
+With this patch, the previous one and an earlier form of a separate
+driver change that set the PMF peer flag, in the production
+configuration, the next correct connection after an SAE password
+mismatch on the same vdev sent its first Auth 0.18-0.23 s after the
+failed attempt ended and connected (4 of 4; with the final version of
+these three changes, 4 of 4 connected in 0.76-0.85 s). In
+7,100 cycles over about 10 hours (WPA3, WPA2/WPA3 transition and WPA2),
+no Auth was held in the first 8 hours, which were checked on the air:
+all 13,511 Auth transmissions that mac80211 logged there were seen on
+the air.
+
+With a CONFIG_ATH10K_DEBUG build of this patch together with the
+previous patch, a normal disconnect sent exactly one VDEV_DOWN, from
+ath10k_bss_disassoc(), and a failed attempt one VDEV_DOWN after
+VDEV_STOP (5 WPA3 cycles, 4 of them with status 30 first, and 5 WPA2
+cycles).
+
+Tested-on: WCN3990 hw1.0 SNOC WLAN.HL.2.0.c10-00459-QCAHLSWMTPLZ-1
+
+Tested-by: Michael Auer <mick@yoxcu.de> # OnePlus 6 (WCN3990)
+Signed-off-by: Shunsuke Nagashima <shunsuke@nagashi.ma>
+
+Link: https://lists.infradead.org/pipermail/ath10k/2026-December/017635.html
+---
+ drivers/net/wireless/ath/ath10k/core.h |  2 ++
+ drivers/net/wireless/ath/ath10k/mac.c  | 21 +++++++++++++++++++++
+ 2 files changed, 23 insertions(+)
+
+diff --git a/drivers/net/wireless/ath/ath10k/core.h b/drivers/net/wireless/ath/ath10k/core.h
+index 9fd13b1bfa..22213981bd 100644
+--- a/drivers/net/wireless/ath/ath10k/core.h
++++ b/drivers/net/wireless/ath/ath10k/core.h
+@@ -605,6 +605,8 @@ struct ath10k_vif {
+ 	union {
+ 		struct {
+ 			u32 uapsd;
++			/* vdev was brought up since it was last started */
++			bool was_up;
+ 		} sta;
+ 		struct {
+ 			/* 512 stations */
+diff --git a/drivers/net/wireless/ath/ath10k/mac.c b/drivers/net/wireless/ath/ath10k/mac.c
+index e7cdc678a7..45d95c00a5 100644
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -3169,6 +3169,7 @@ static void ath10k_bss_assoc(struct ieee80211_hw *hw,
+ 	}
+ 
+ 	arvif->is_up = true;
++	arvif->u.sta.was_up = true;
+ 
+ 	ath10k_mac_set_sar_power(ar);
+ 
+@@ -9024,6 +9025,9 @@ ath10k_mac_op_assign_vif_chanctx(struct ieee80211_hw *hw,
+ 
+ 	arvif->is_started = true;
+ 
++	if (arvif->vdev_type == WMI_VDEV_TYPE_STA)
++		arvif->u.sta.was_up = false;
++
+ 	ret = ath10k_mac_vif_setup_ps(arvif);
+ 	if (ret) {
+ 		ath10k_warn(ar, "failed to update vdev %i ps: %d\n",
+@@ -9107,6 +9111,23 @@ ath10k_mac_op_unassign_vif_chanctx(struct ieee80211_hw *hw,
+ 		ath10k_warn(ar, "failed to stop vdev %i: %d\n",
+ 			    arvif->vdev_id, ret);
+ 
++	/* A connection attempt that fails before the vdev is up never reaches
++	 * ath10k_bss_disassoc(), so the station vdev would be stopped without
++	 * ever being brought down. At least WCN3990 firmware then holds the
++	 * Auth frames of the next attempt for about 20 seconds. Bring it down
++	 * here, after the peer is gone and the vdev is stopped: a down while
++	 * the peer still exists asserts the firmware.
++	 */
++	if (arvif->vdev_type == WMI_VDEV_TYPE_STA && !arvif->u.sta.was_up) {
++		ath10k_dbg(ar, ATH10K_DBG_MAC, "mac vdev %i down (never up)\n",
++			   arvif->vdev_id);
++
++		ret = ath10k_wmi_vdev_down(ar, arvif->vdev_id);
++		if (ret)
++			ath10k_warn(ar, "failed to down vdev %i after stop: %d\n",
++				    arvif->vdev_id, ret);
++	}
++
+ 	arvif->is_started = false;
+ 
+ 	mutex_unlock(&ar->conf_mutex);
+-- 
+2.55.0
+

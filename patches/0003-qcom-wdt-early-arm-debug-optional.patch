@@ -1,0 +1,66 @@
+diff --git a/drivers/watchdog/qcom-wdt.c b/drivers/watchdog/qcom-wdt.c
+index dfaac5995..6931d1340 100644
+--- a/drivers/watchdog/qcom-wdt.c
++++ b/drivers/watchdog/qcom-wdt.c
+@@ -12,6 +12,46 @@
+ #include <linux/platform_device.h>
+ #include <linux/watchdog.h>
+ 
++static bool early_arm;
++module_param(early_arm, bool, 0444);
++MODULE_PARM_DESC(early_arm, "Arm the watchdog at probe (boot-hang debugging); the core pings it while the kernel is healthy");
++
++static unsigned int early_timeout = 30;
++module_param(early_timeout, uint, 0444);
++MODULE_PARM_DESC(early_timeout, "Timeout in seconds for early_arm");
++
++
++static unsigned int deadman;
++module_param(deadman, uint, 0444);
++MODULE_PARM_DESC(deadman, "Arm the sdm845 APSS WDT via raw MMIO from early_initcall, timeout in seconds (boot-hang debugging)");
++
++#define QCOM_WDT_DEADMAN_BASE 0x17980000
++#define QCOM_WDT_DEADMAN_RATE 32768
++
++static int __init qcom_wdt_deadman_arm(void)
++{
++	void __iomem *base;
++
++	if (!deadman)
++		return 0;
++
++	base = ioremap(QCOM_WDT_DEADMAN_BASE, 0x1000);
++	if (!base)
++		return 0;
++
++	writel(0, base + 0x8);                                /* EN = 0   */
++	writel(1, base + 0x4);                                /* RST      */
++	writel(deadman * QCOM_WDT_DEADMAN_RATE, base + 0x10); /* BARK     */
++	writel(deadman * QCOM_WDT_DEADMAN_RATE, base + 0x14); /* BITE     */
++	writel(1, base + 0x8);                                /* EN = 1   */
++	pr_warn("qcom_wdt: DEADMAN armed via MMIO: hw reset in %us unless the wdt driver takes over\n",
++		deadman);
++	iounmap(base);
++	return 0;
++}
++early_initcall(qcom_wdt_deadman_arm);
++
++
+ enum wdt_reg {
+ 	WDT_RST,
+ 	WDT_EN,
+@@ -295,6 +335,14 @@ static int qcom_wdt_probe(struct platform_device *pdev)
+ 		set_bit(WDOG_HW_RUNNING, &wdt->wdd.status);
+ 	}
+ 
++	if (early_arm) {
++		wdt->wdd.timeout = clamp(early_timeout, 1U, wdt->wdd.max_timeout);
++		qcom_wdt_start(&wdt->wdd);
++		set_bit(WDOG_HW_RUNNING, &wdt->wdd.status);
++		dev_warn(dev, "early-armed: bites after %us if the kernel stops running\n",
++			 wdt->wdd.timeout);
++	}
++
+ 	ret = devm_watchdog_register_device(dev, &wdt->wdd);
+ 	if (ret)
+ 		return ret;

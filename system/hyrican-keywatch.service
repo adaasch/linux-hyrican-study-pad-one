@@ -1,0 +1,10 @@
+[Unit]
+Description=Log presses of the power key and lid changes
+
+[Service]
+ExecStart=/usr/local/sbin/hyrican-keywatch
+Restart=on-failure
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

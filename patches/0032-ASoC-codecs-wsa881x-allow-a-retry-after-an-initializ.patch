@@ -1,0 +1,33 @@
+From ec860f2a81cf41a2c151ee35c3927fbec385fb9a Mon Sep 17 00:00:00 2001
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 14:55:11 +0000
+Subject: [PATCH] ASoC: codecs: wsa881x: allow a retry after an initialization
+ timeout
+
+A resume that times out once stored -ETIMEDOUT as runtime_error, so all later resumes failed with -EINVAL and the speakers stayed silent until reboot.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ sound/soc/codecs/wsa881x.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/sound/soc/codecs/wsa881x.c b/sound/soc/codecs/wsa881x.c
+index 907700e4c4..227442ddc4 100644
+--- a/sound/soc/codecs/wsa881x.c
++++ b/sound/soc/codecs/wsa881x.c
+@@ -1187,7 +1187,11 @@ static int wsa881x_runtime_resume(struct device *dev)
+ 		dev_info(dev, "hyrican_wsa: initialization wait timeout\n");
+ 		dev_err(dev, "Initialization not complete, timed out\n");
+ 		gpiod_direction_output(wsa881x->sd_n, 1);
+-		return -ETIMEDOUT;
++		/*
++		 * Any other error is sticky in runtime PM: every later resume
++		 * would fail until reboot, although a retry normally works.
++		 */
++		return -EAGAIN;
+ 	}
+ 
+ 	dev_info(dev, "hyrican_wsa: initialization wait complete\n");
+-- 
+2.55.0
+

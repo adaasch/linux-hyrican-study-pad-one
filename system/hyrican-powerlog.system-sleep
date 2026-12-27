@@ -1,0 +1,10 @@
+#!/bin/sh
+# Sample the battery before sleep and after wake (see hyrican-powerlog).
+# The EC driver caches readings for 5 s of awake time, so the wake sample is
+# taken 8 s after resume; otherwise it would repeat the value from before sleep.
+case "$1" in
+pre)  /usr/local/sbin/hyrican-powerlog log sleep ;;
+post) systemd-run --quiet --collect --on-active=8 --timer-property=AccuracySec=500ms \
+	/usr/local/sbin/hyrican-powerlog log wake ;;
+esac
+exit 0

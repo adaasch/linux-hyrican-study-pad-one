@@ -1,0 +1,29 @@
+From 9efe466fd77fc3e718692b1720b677fc4d138bb9 Mon Sep 17 00:00:00 2001
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 16:08:27 +0000
+Subject: [PATCH 18/21] mfd: wcd934x: mark the MBHC ADC registers volatile
+
+FSM_STATUS and ADC_RESULT are written by the codec, but were cached. Every headset detection measurement returned the first value, 0 mV. With this the mic line of a headset reads 2081 mV.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/mfd/wcd934x.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/drivers/mfd/wcd934x.c b/drivers/mfd/wcd934x.c
+index 3c3080e8c8..754c5c0329 100644
+--- a/drivers/mfd/wcd934x.c
++++ b/drivers/mfd/wcd934x.c
+@@ -89,6 +89,9 @@ static bool wcd934x_is_volatile_register(struct device *dev, unsigned int reg)
+ 	case WCD934X_ANA_MBHC_ELECT:
+ 	case WCD934X_ANA_MBHC_ZDET:
+ 	case WCD934X_ANA_MICB2:
++	case WCD934X_MBHC_STATUS_SPARE_1:
++	case WCD934X_MBHC_NEW_FSM_STATUS:
++	case WCD934X_MBHC_NEW_ADC_RESULT:
+ 	case WCD934X_ANA_RCO:
+ 	case WCD934X_ANA_BIAS:
+ 		return true;
+-- 
+2.55.0
+

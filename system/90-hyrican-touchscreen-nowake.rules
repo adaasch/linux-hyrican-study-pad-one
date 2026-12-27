@@ -1,0 +1,6 @@
+# Hyrican Study Pad One: the hid-over-i2c touchscreen (i2c 5-005d, IRQ
+# msmgpio 125, level-triggered) is wake-enabled by default. Its asserted IRQ
+# wakes the SoC a few seconds into s2idle and keeps it from staying asleep.
+# Disable it as a wake source; lid-open and power button still wake.
+# Bus 5 is fixed by DT (894000.i2c).
+ACTION=="add|change", SUBSYSTEM=="i2c", KERNEL=="5-005d", ATTR{name}=="hid-over-i2c", ATTR{power/wakeup}="disabled"

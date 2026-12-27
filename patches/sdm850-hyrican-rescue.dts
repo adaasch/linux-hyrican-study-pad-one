@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Safe start of the Hyrican Study Pad One: no driver touches the display, the GPU,
+ * the cameras or the audio and sensor processors. Linux draws on the picture which the
+ * firmware has set up (simpledrm). Storage, USB, keyboard, battery and Wi-Fi work.
+ *
+ * Start with: clk_ignore_unused pd_ignore_unused regulator_ignore_unused
+ */
+#include "sdm850-hyrican.dts"
+
+/ {
+	model = "Hyrican Informationssysteme AG Study Pad One (rescue)";
+
+	/*
+	 * Nothing binds to this node on purpose. As long as a consumer is missing, the
+	 * kernel keeps the bandwidth and rail votes of the firmware, and the picture
+	 * needs them.
+	 */
+	boot-display {
+		compatible = "hyrican,boot-display";
+		power-domains = <&rpmhpd SDM845_CX>;
+		interconnects = <&mmss_noc MASTER_MDP0 0 &mem_noc SLAVE_EBI1 0>,
+				<&mmss_noc MASTER_MDP1 0 &mem_noc SLAVE_EBI1 0>;
+	};
+};
+
+/* Display: a probing driver would switch it off, also the two supplies */
+&dispcc { status = "disabled"; };
+&mdss { status = "disabled"; };
+&mdss_dsi0 { status = "disabled"; };
+&mdss_dsi0_phy { status = "disabled"; };
+&i2c10 { status = "disabled"; };
+&sw_edp_1p2 { status = "disabled"; };
+&vlcm_3v3 { status = "disabled"; };
+
+/* The list of sdm850-hyrican.dts and the clocks of the running picture */
+&gcc {
+	protected-clocks = <GCC_QSPI_CORE_CLK>,
+			   <GCC_QSPI_CORE_CLK_SRC>,
+			   <GCC_QSPI_CNOC_PERIPH_AHB_CLK>,
+			   <GCC_LPASS_Q6_AXI_CLK>,
+			   <GCC_LPASS_SWAY_CLK>,
+			   <GCC_DISP_AXI_CLK>,
+			   <GCC_DISP_GPLL0_CLK_SRC>,
+			   <GCC_DISP_GPLL0_DIV_CLK_SRC>;
+};
+
+&gpu { status = "disabled"; };
+&gmu { status = "disabled"; };
+&gpucc { status = "disabled"; };
+&adreno_smmu { status = "disabled"; };
+
+&venus { status = "disabled"; };
+&videocc { status = "disabled"; };
+&camss { status = "disabled"; };
+&cci { status = "disabled"; };
+
+/* Audio, sensors, Bluetooth */
+&adsp_pas { status = "disabled"; };
+&cdsp_pas { status = "disabled"; };
+&slpi_pas { status = "disabled"; };
+&slim { status = "disabled"; };
+&sound { status = "disabled"; };
+&uart6 { status = "disabled"; };

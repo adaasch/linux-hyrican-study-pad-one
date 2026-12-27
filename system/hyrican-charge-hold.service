@@ -1,0 +1,14 @@
+[Unit]
+Description=Charge an almost empty battery before the desktop starts
+ConditionPathExists=/sys/class/power_supply/planck-ec-bat/capacity
+Before=display-manager.service gdm.service upower.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/hyrican-charge-hold
+TimeoutStartSec=4h
+TimeoutStopSec=5
+
+[Install]
+WantedBy=graphical.target

@@ -1,0 +1,35 @@
+From df71606dbb3dac957f55d77dff55613fdc6c7e58 Mon Sep 17 00:00:00 2001
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 12:46:52 +0000
+Subject: [PATCH 40/40] arm64: dts: qcom: sdm850-hyrican: identify the panel by
+ its EDID
+
+Until now the panel was fixed to one model with fixed timings, because reading
+the EDID only worked with some kernels. The delay after power on was missing:
+the driver then relies on the bridge driver to wait, which older kernels do
+not do. Set it, and let the driver ask the panel. Tablets of the same line
+with another panel should then work too.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm64/boot/dts/qcom/sdm850-hyrican.dts | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts b/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts
+index 496dc7eb38..0ceb7d198b 100644
+--- a/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts
++++ b/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts
+@@ -796,7 +796,9 @@ sn65dsi86_out: endpoint {
+ 
+ 		aux-bus {
+ 			panel: panel {
+-				compatible = "sharp,lq123z1jx31";
++				compatible = "edp-panel";
++				/* HPD of the bridge is not usable, wait before reading the EDID */
++				hpd-absent-delay-ms = <200>;
+ 				power-supply = <&vlcm_3v3>;
+ 				backlight = <&embedded_controller>;
+ 
+-- 
+2.55.0
+

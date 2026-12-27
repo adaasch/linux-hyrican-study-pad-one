@@ -1,0 +1,17 @@
+# Hyrican: log PMIC PON/POFF reset reasons at every boot (reboot forensics).
+# Runs early (sysinit) so even boots that die ~30 s in (critical-battery
+# poweroff loop) get their snapshot journaled before the death.
+#
+[Unit]
+Description=Log PMIC PON/POFF reset reasons (reboot forensics)
+DefaultDependencies=no
+After=sys-kernel-debug.mount systemd-journald.socket local-fs.target
+ConditionPathExists=/sys/kernel/debug/regmap/0-00/registers
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pon-logger.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target

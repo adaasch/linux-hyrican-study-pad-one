@@ -1,0 +1,13 @@
+[Unit]
+Description=Boot monitor: record the boot and catch a stall
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=exec
+ExecStart=/usr/local/sbin/hyrican-bootwatch watch
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,123 @@
+From eb7034fcbce1520c2228089d073c3fea4b3d416f Mon Sep 17 00:00:00 2001
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 11:31:32 +0000
+Subject: [PATCH] platform: arm64: huawei-planck-ec: switch off the backlight
+ supply
+
+GPIO 8 and 11 supply the backlight. The firmware leaves them on and nothing
+in Linux ever switched them off, only the brightness went to 0. Measured with
+a USB power meter with the display off: 2.5 W with them on, 0.7 W off. Asleep
+the tablet lost 227 mA on average for the same reason.
+
+Switch them with the backlight, after the panel and the bridge, in the order
+of the DSDT.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm64/boot/dts/qcom/sdm850-hyrican.dts | 13 ++++++++-
+ drivers/platform/arm64/huawei-planck-ec.c   | 30 +++++++++++++++++++++
+ 2 files changed, 42 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts b/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts
+index a0569ff6b9..496dc7eb38 100644
+--- a/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts
++++ b/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts
+@@ -712,7 +712,11 @@ embedded_controller: ec@76 {
+ 		interrupts-extended = <&tlmm 40 IRQ_TYPE_LEVEL_LOW>;
+ 		wakeup-source;
+ 		pinctrl-names = "default";
+-		pinctrl-0 = <&ec_int_default>;
++		pinctrl-0 = <&ec_int_default>, <&backlight_en_default>;
++
++		/* Order as in the DSDT: after the panel and the bridge */
++		backlight-enable-gpios = <&tlmm 8 GPIO_ACTIVE_HIGH>,
++					 <&tlmm 11 GPIO_ACTIVE_HIGH>;
+ 
+ 		connector {
+ 			compatible = "usb-c-connector";
+@@ -1122,6 +1126,13 @@ mclk1-pins {
+ 		};
+ 	};
+ 
++	backlight_en_default: backlight-en-default-state {
++		pins = "gpio8", "gpio11";
++		function = "gpio";
++		drive-strength = <16>;
++		bias-disable;
++	};
++
+ 	sn65dsi86_pin_active: sn65dsi86-enable-state {
+ 		pins = "gpio96";
+ 		function = "gpio";
+diff --git a/drivers/platform/arm64/huawei-planck-ec.c b/drivers/platform/arm64/huawei-planck-ec.c
+index beac04b46b..a886bbeb93 100755
+--- a/drivers/platform/arm64/huawei-planck-ec.c
++++ b/drivers/platform/arm64/huawei-planck-ec.c
+@@ -7,6 +7,7 @@
+  */
+ #include <drm/drm_bridge.h>
+ #include <linux/backlight.h>
++#include <linux/gpio/consumer.h>
+ #include <linux/bits.h>
+ #include <linux/delay.h>
+ #include <linux/i2c.h>
+@@ -119,6 +120,7 @@ struct planck_ec {
+ 	u8 state;
+ 	struct input_dev *idev;
+ 	struct backlight_device *backlight_dev;
++	struct gpio_descs *backlight_gpios;	/* supply of the backlight */
+ 	struct drm_bridge bridge;
+ 	struct typec_switch *typec_switch;
+ 	// struct typec_mux *typec_mux;
+@@ -499,13 +501,35 @@ static void planck_ec_backlight_set_brightness(struct planck_ec *ec, int brightn
+ 	mutex_unlock(&ec->lock);
+ }
+ 
++static void planck_ec_backlight_power(struct planck_ec *ec, bool on)
++{
++	unsigned int i;
++
++	if (!ec->backlight_gpios)
++		return;
++
++	for (i = 0; i < ec->backlight_gpios->ndescs; i++)
++		gpiod_set_value_cansleep(ec->backlight_gpios->desc[i], on);
++}
++
+ static int planck_ec_backlight_update_status(struct backlight_device *bl)
+ {
+ 	struct planck_ec *ec = bl_get_data(bl);
+ 	int brightness = backlight_get_brightness(bl);
++	bool on = !backlight_is_blank(bl);
++
++	/*
++	 * Brightness 0 only darkens the backlight, its supply keeps drawing about
++	 * 1.8 W. Switch it off with the display, and on before setting the brightness.
++	 */
++	if (on)
++		planck_ec_backlight_power(ec, true);
+ 
+ 	planck_ec_backlight_set_brightness(ec, brightness);
+ 
++	if (!on)
++		planck_ec_backlight_power(ec, false);
++
+ 	return 0;
+ }
+ 
+@@ -808,6 +832,12 @@ static int planck_ec_probe(struct i2c_client *client)
+ 		return dev_err_probe(dev, ret, "Failed to register input device\n");
+ 
+ 	/* Backlight */
++	/* The firmware leaves them on, keep it that way until the display is switched off */
++	ec->backlight_gpios = devm_gpiod_get_array_optional(dev, "backlight-enable", GPIOD_OUT_HIGH);
++	if (IS_ERR(ec->backlight_gpios))
++		return dev_err_probe(dev, PTR_ERR(ec->backlight_gpios),
++				     "Failed to get the backlight GPIOs\n");
++
+ 	ec->backlight_dev = devm_backlight_device_register(&client->dev, "planck-ec-backlight",
+ 							&client->dev, ec, &planck_ec_backlight_ops, &planck_ec_backlight_props);
+ 
+-- 
+2.55.0
+

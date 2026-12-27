@@ -1,0 +1,8 @@
+# add to /etc/initramfs-tools/modules: file system of the boot partition (flight recorder), headset codec
+vfat
+snd_soc_wcd934x
+snd_soc_wcd_classh
+snd_soc_wcd_mbhc
+snd_soc_wcd_common
+gpio_wcd934x
+regmap_slimbus

@@ -1,0 +1,69 @@
+From 1da8ccf6d04367b1a41485740522188d57c43f2b Mon Sep 17 00:00:00 2001
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 17:25:46 +0000
+Subject: [PATCH 24/24] media: i2c: ov5670: allow the large modes again
+
+They no longer hang the SoC on 6.18.71. 2592x1944 ran at 30 fps for 40 s without a lost frame.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/media/i2c/ov5670.c | 29 ++++++++++++-----------------
+ 1 file changed, 12 insertions(+), 17 deletions(-)
+
+diff --git a/drivers/media/i2c/ov5670.c b/drivers/media/i2c/ov5670.c
+index 4db9cbabfc..04b3183b7b 100644
+--- a/drivers/media/i2c/ov5670.c
++++ b/drivers/media/i2c/ov5670.c
+@@ -1779,10 +1779,6 @@ static const s64 link_freq_menu_items[] = {
+  * 16:9 ==> {2560x1440, 1280x720, 640x360}
+  */
+ static const struct ov5670_mode supported_modes[] = {
+-#if 0 /* hyrican 2026-07-18: modes above 648x486 hard-crash the SoC
+- * (camss clock/bandwidth not scaled - silent sub-Linux death, see
+- * Mainlining). Re-enable
+- * once camss can carry them. */
+ 	{
+ 		.width = 2592,
+ 		.height = 1944,
+@@ -1807,6 +1803,18 @@ static const struct ov5670_mode supported_modes[] = {
+ 			.regs = mode_1296x972_regs,
+ 		},
+ 	},
++	{
++		.width = 648,
++		.height = 486,
++		.vts_def = OV5670_VTS_30FPS,
++		.vts_min = 516,
++		.link_freq_index = OV5670_LINK_FREQ_422MHZ_INDEX,
++		.analog_crop = &ov5670_analog_crop,
++		.reg_list = {
++			.num_of_regs = ARRAY_SIZE(mode_648x486_regs),
++			.regs = mode_648x486_regs,
++		},
++	},
+ 	{
+ 		.width = 2560,
+ 		.height = 1440,
+@@ -1832,19 +1840,6 @@ static const struct ov5670_mode supported_modes[] = {
+ 			.regs = mode_1280x720_regs,
+ 		},
+ 	},
+-#endif
+-	{
+-		.width = 648,
+-		.height = 486,
+-		.vts_def = OV5670_VTS_30FPS,
+-		.vts_min = 516,
+-		.link_freq_index = OV5670_LINK_FREQ_422MHZ_INDEX,
+-		.analog_crop = &ov5670_analog_crop,
+-		.reg_list = {
+-			.num_of_regs = ARRAY_SIZE(mode_648x486_regs),
+-			.regs = mode_648x486_regs,
+-		},
+-	},
+ 	{
+ 		.width = 640,
+ 		.height = 360,
+-- 
+2.55.0
+

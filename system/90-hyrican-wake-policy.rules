@@ -1,0 +1,11 @@
+# Phone-style sleep policy (2026-07-17): only the PMIC power key wakes from
+# s2idle. The EC line (i2c 7-0076, tlmm gpio40) carries ALL EC events - lid
+# battery ticks, adapter - so leaving it wake-armed turns every 1% battery
+# change into a spurious resume. The EC queues events while asleep and
+# replays them on resume, so nothing is lost. Lid-open therefore does NOT
+# wake; press the power button.
+ACTION=="add", SUBSYSTEM=="i2c", KERNEL=="7-0076", ATTR{power/wakeup}="disabled"
+# Volume-up and keyboard-attach (gpio-keys) shall not wake either.
+ACTION=="add", SUBSYSTEM=="platform", KERNEL=="gpio-keys", ATTR{power/wakeup}="disabled"
+# Keyboard cover (SiGma Micro): autosuspend + no wake (deep-sleep hygiene).
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="1c4f", ATTR{idProduct}=="007c", ATTR{power/control}="on", ATTR{power/wakeup}="disabled"

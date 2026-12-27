@@ -1,0 +1,51 @@
+#!/bin/sh
+exec tail -n +3 $0
+# Hyrican Study Pad One: daily kernel and the previous one as fallback.
+
+menuentry "Hyrican Linux (daily, 6.18.71)" --id hyrican-daily {
+	load_video
+	insmod gzio
+	insmod part_gpt
+	insmod ext2
+	insmod fdt
+	search --no-floppy --fs-uuid --set=root YOUR-ROOT-UUID
+	linux /boot/vmlinuz-6.18.71-hyrican6+ root=UUID=YOUR-ROOT-UUID ro loglevel=4 consoleblank=0 flightrec sysrq_always_enabled=1 panic_on_oops=1 panic=15 qcom_wdt.early_arm=1 qcom_wdt.early_timeout=30 plymouth.enable=0
+	devicetree /boot/dtb-6.18.71-hyrican6+.dtb
+	initrd /boot/initrd.img-6.18.71-hyrican6+
+}
+
+menuentry "Hyrican Linux (previous, 6.18.71-hyrican5)" --id hyrican-daily-prev {
+	load_video
+	insmod gzio
+	insmod part_gpt
+	insmod ext2
+	insmod fdt
+	search --no-floppy --fs-uuid --set=root YOUR-ROOT-UUID
+	linux /boot/vmlinuz-6.18.71-hyrican5+ root=UUID=YOUR-ROOT-UUID ro drm.edid_firmware=eDP-1:hyrican.edid loglevel=4 consoleblank=0 flightrec sysrq_always_enabled=1 panic_on_oops=1 panic=15 qcom_wdt.early_arm=1 qcom_wdt.early_timeout=30 plymouth.enable=0
+	devicetree /boot/dtb-6.18.71-hyrican5+.dtb
+	initrd /boot/initrd.img-6.18.71-hyrican5+
+}
+
+menuentry "Hyrican Linux (older, 6.18.2)" --id hyrican-6182 {
+	load_video
+	insmod gzio
+	insmod part_gpt
+	insmod ext2
+	insmod fdt
+	search --no-floppy --fs-uuid --set=root YOUR-ROOT-UUID
+	linux /boot/vmlinuz-hyrican-daily root=UUID=YOUR-ROOT-UUID ro drm.edid_firmware=eDP-1:hyrican.edid loglevel=4 consoleblank=0 flightrec sysrq_always_enabled=1 panic_on_oops=1 panic=15 qcom_wdt.early_arm=1 qcom_wdt.early_timeout=30 plymouth.enable=0
+	devicetree /boot/dtb-hyrican-daily.dtb
+	initrd /boot/initrd.img-6.18.2custom618ecpace+
+}
+
+menuentry "Hyrican Linux (rescue: text only, no display driver)" --id hyrican-rescue {
+	load_video
+	insmod gzio
+	insmod part_gpt
+	insmod ext2
+	insmod fdt
+	search --no-floppy --fs-uuid --set=root YOUR-ROOT-UUID
+	linux /boot/vmlinuz-6.18.71-hyrican3+ root=UUID=YOUR-ROOT-UUID ro loglevel=5 consoleblank=0 sysrq_always_enabled=1 qcom_wdt.early_arm=1 qcom_wdt.early_timeout=30 plymouth.enable=0 clk_ignore_unused pd_ignore_unused regulator_ignore_unused systemd.unit=multi-user.target
+	devicetree /boot/dtb-hyrican-rescue.dtb
+	initrd /boot/initrd.img-6.18.71-hyrican3+
+}

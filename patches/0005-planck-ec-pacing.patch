@@ -1,0 +1,218 @@
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Subject: [PATCH] platform: arm64: huawei-planck-ec: pace EC transactions like the vendor ACPI
+
+The Windows ACPI for this EC (ssdt1, RWEC/GEVT methods) enforces a 13 ms
+gap around every EC I2C transaction. Our unpaced bursts (UCSI
+registration at coldplug, back-to-back battery reads) coincide with
+sporadic event-read NAKs (-ENXIO) and the coldplug silent-death window
+(SError in the EC IRQ thread). Enforce the same minimum inter-transaction
+gap, and align the event table (0x11/0x12 are known, deliberately ignored
+by the vendor ACPI).
+
+See Mainlining
+---
+--- a/drivers/platform/arm64/huawei-planck-ec.c
++++ b/drivers/platform/arm64/huawei-planck-ec.c
+@@ -61,6 +61,15 @@
+ #define PLANCK_EC_UCSI_READ		0x0
+ #define PLANCK_EC_UCSI_WRITE	0xa1
+ 
++/*
++ * The vendor ACPI (Windows ssdt1, methods RWEC/GEVT) never lets two EC
++ * transactions run closer than 13 ms apart (50 ms on some paths). Without
++ * that settle time the EC NAKs reads (sporadic -ENXIO) and unpaced bursts
++ * (UCSI registration during udev coldplug) coincide with silent platform
++ * deaths. Enforce the same minimum gap between any two EC transactions.
++ */
++#define PLANCK_EC_XFER_GAP_MS	13
++
+ struct planck_ec_psy_data {
+ 	__le16 null1;
+ 	__le16 serial_number;
+@@ -119,30 +128,59 @@
+ 	struct ucsi *ucsi;
+ 	struct planck_ec_ucsi_in_data ucsi_in;
+ 	u64 ucsi_command;
++	unsigned long last_xfer;
+ };
+ 
+-static int planck_ec_ram_read(struct i2c_client *client, u8 off, u8 *data, u8 data_len)
++/* Both helpers expect ec->lock to be held around the whole transaction. */
++static void planck_ec_pace(struct planck_ec *ec)
+ {
++	unsigned long gap = msecs_to_jiffies(PLANCK_EC_XFER_GAP_MS);
++	unsigned long elapsed = jiffies - ec->last_xfer;
++
++	if (elapsed < gap) {
++		unsigned int us = jiffies_to_usecs(gap - elapsed);
++
++		usleep_range(us, us + 2000);
++	}
++}
++
++static void planck_ec_xfer_done(struct planck_ec *ec)
++{
++	ec->last_xfer = jiffies;
++}
++
++static int planck_ec_ram_read(struct planck_ec *ec, u8 off, u8 *data, u8 data_len)
++{
++	struct i2c_client *client = ec->client;
+ 	int ret;
+ 
++	planck_ec_pace(ec);
++
+ 	ret = i2c_smbus_write_byte_data(client, PLANCK_EC_RAM_READ, off);
+ 	if (ret < 0)
+-		return ret;
++		goto out;
+ 
+ 	ret = i2c_smbus_read_i2c_block_data(client, PLANCK_EC_RAM_READ, data_len, data);
+ 	if (ret < 0)
+-		return ret;
+-	if (ret != data_len)
+-		return -EIO;
++		goto out;
++	if (ret != data_len) {
++		ret = -EIO;
++		goto out;
++	}
++	ret = 0;
+ 
+-	return 0;
++out:
++	planck_ec_xfer_done(ec);
++	return ret;
+ }
+ 
+-static int planck_ec_ram_write(struct i2c_client *client, u8 off, u8 data)
++static int planck_ec_ram_write(struct planck_ec *ec, u8 off, u8 data)
+ {
+ 	u8 tmp[2] = {off, data};
+ 
+-	i2c_smbus_write_i2c_block_data(client, PLANCK_EC_RAM_WRITE, sizeof(tmp), tmp);
++	planck_ec_pace(ec);
++	i2c_smbus_write_i2c_block_data(ec->client, PLANCK_EC_RAM_WRITE, sizeof(tmp), tmp);
++	planck_ec_xfer_done(ec);
+ 	return 0;
+ }
+ 
+@@ -166,7 +204,9 @@
+ 	 */
+ 	do {
+ 		mutex_lock(&ec->lock);
++		planck_ec_pace(ec);
+ 		id = i2c_smbus_read_byte_data(ec->client, PLANCK_EC_EVENT);
++		planck_ec_xfer_done(ec);
+ 		mutex_unlock(&ec->lock);
+ 		if (id >= 0)
+ 			break;
+@@ -183,6 +223,11 @@
+ 	switch (id) {
+ 	case 0x0: /* No event */
+ 		break;
++
++	case 0x11:
++	case 0x12:
++		/* Known events; the vendor ACPI deliberately ignores them. */
++		break;
+ 	
+ 	case PLANCK_EC_EVENT_UCSI:
+ 		planck_ec_ucsi_read(ec->ucsi, NULL, true);
+@@ -258,13 +303,13 @@
+ 		return 0;
+ 
+ 	mutex_lock(&ec->lock);
+-	ret = planck_ec_ram_read(ec->client, PLANCK_EC_FG_DATA, (u8 *)&ec->data, sizeof(ec->data));
++	ret = planck_ec_ram_read(ec, PLANCK_EC_FG_DATA, (u8 *)&ec->data, sizeof(ec->data));
+ 	if (!ret)
+-		ret = planck_ec_ram_read(ec->client, PLANCK_EC_ADP_STATE, &ec->present, sizeof(ec->present));
++		ret = planck_ec_ram_read(ec, PLANCK_EC_ADP_STATE, &ec->present, sizeof(ec->present));
+ 	if (!ret)
+-		ret = planck_ec_ram_read(ec->client, PLANCK_EC_FG_OEM, &ec->oem, sizeof(ec->oem));
++		ret = planck_ec_ram_read(ec, PLANCK_EC_FG_OEM, &ec->oem, sizeof(ec->oem));
+ 	if (!ret)
+-		ret = planck_ec_ram_read(ec->client, PLANCK_EC_FG_STATE, &ec->state, sizeof(ec->state));
++		ret = planck_ec_ram_read(ec, PLANCK_EC_FG_STATE, &ec->state, sizeof(ec->state));
+ 	mutex_unlock(&ec->lock);
+ 
+ 	if (ret) {
+@@ -413,7 +458,7 @@
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_ONLINE:
+ 		mutex_lock(&ec->lock);
+-		planck_ec_ram_read(ec->client, PLANCK_EC_ADP_STATE, &tmp, sizeof(tmp));
++		planck_ec_ram_read(ec, PLANCK_EC_ADP_STATE, &tmp, sizeof(tmp));
+ 		mutex_unlock(&ec->lock);
+ 		val->intval = !!(tmp & PLANCK_EC_ADP_STATUS);
+ 		break;
+@@ -442,7 +487,7 @@
+ static void planck_ec_backlight_set_brightness(struct planck_ec *ec, int brightness)
+ {
+ 	mutex_lock(&ec->lock);
+-   	planck_ec_ram_write(ec->client, PLANCK_EC_BACKLIGHT, brightness);
++   	planck_ec_ram_write(ec, PLANCK_EC_BACKLIGHT, brightness);
+ 	mutex_unlock(&ec->lock);
+ }
+ 
+@@ -504,7 +549,7 @@
+ 	//int hpd_status = gpiod_get_value_cansleep(ec->hpd_gpio);
+ 
+ 	mutex_lock(&ec->lock);
+-	planck_ec_ram_read(ec->client, PLANCK_EC_HPD_STATUS, (u8 *)&data, sizeof(data));
++	planck_ec_ram_read(ec, PLANCK_EC_HPD_STATUS, (u8 *)&data, sizeof(data));
+ 	mutex_unlock(&ec->lock);
+ 
+ 	dev_dbg(&ec->client->dev,
+@@ -543,10 +588,12 @@
+ 
+ /* UCSI */
+ 
+-static int planck_ec_ram_usci_read(struct i2c_client *client, u8 off, u8*data, u8 data_len)
++static int planck_ec_ram_usci_read(struct planck_ec *ec, u8 off, u8*data, u8 data_len)
+ {
+-	i2c_smbus_write_byte_data(client, PLANCK_EC_UCSI_RAM_READ_REQUEST, off);
+-	i2c_smbus_read_i2c_block_data(client, PLANCK_EC_UCSI_RAM_READ_RESPOND, data_len, data);
++	planck_ec_pace(ec);
++	i2c_smbus_write_byte_data(ec->client, PLANCK_EC_UCSI_RAM_READ_REQUEST, off);
++	i2c_smbus_read_i2c_block_data(ec->client, PLANCK_EC_UCSI_RAM_READ_RESPOND, data_len, data);
++	planck_ec_xfer_done(ec);
+ 	return 0;
+ }
+ 
+@@ -556,7 +603,7 @@
+ 
+ 	if (force || ec->ucsi_command == UCSI_PPM_RESET) {
+ 		mutex_lock(&ec->lock);
+-		planck_ec_ram_usci_read(ec->client, PLANCK_EC_UCSI_READ, (u8*)&ec->ucsi_in, sizeof(ec->ucsi_in));
++		planck_ec_ram_usci_read(ec, PLANCK_EC_UCSI_READ, (u8*)&ec->ucsi_in, sizeof(ec->ucsi_in));
+ 		mutex_unlock(&ec->lock);
+ 	}
+ 
+@@ -573,7 +620,7 @@
+ 	u16 version;
+ 
+ 	mutex_lock(&ec->lock);
+-	planck_ec_ram_usci_read(ec->client, PLANCK_EC_UCSI_READ, (u8*)&version, sizeof(version));
++	planck_ec_ram_usci_read(ec, PLANCK_EC_UCSI_READ, (u8*)&version, sizeof(version));
+ 	mutex_unlock(&ec->lock);
+ 
+ 	return version;
+@@ -618,7 +665,9 @@
+ 	ec->ucsi_command = command;
+ 
+ 	mutex_lock(&ec->lock);
++	planck_ec_pace(ec);
+ 	i2c_smbus_write_i2c_block_data(ec->client, PLANCK_EC_UCSI_WRITE, sizeof(data), (u8*)&data);
++	planck_ec_xfer_done(ec);
+ 	mutex_unlock(&ec->lock);
+ 
+ 	return 0;
+@@ -673,6 +722,7 @@
+ 
+ 	mutex_init(&ec->lock);
+ 	ec->client = client;
++	ec->last_xfer = jiffies;
+ 	i2c_set_clientdata(client, ec);
+ 
+ 	/* Battery status reports */

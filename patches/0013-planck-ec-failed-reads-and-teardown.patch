@@ -1,0 +1,307 @@
+From d53f54b2661dbb259b5fafed4cf68d65d8436fd9 Mon Sep 17 00:00:00 2001
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 09:17:47 +0000
+Subject: [PATCH] platform: arm64: huawei-planck-ec: handle failed reads and
+ fix teardown
+
+- Report the last known charger state when the read fails, instead of an
+  uninitialised value.
+- Retry UCSI reads and propagate errors, so stale CCI data is no longer
+  treated as a new event. If the version cannot be read, assume 1.0: a
+  failed probe would also take down battery, lid and backlight.
+- Ignore the hot-plug status if it could not be read.
+- Free the interrupt before the UCSI data it uses, and clean up UCSI when
+  requesting the interrupt fails.
+- Correct the Kconfig text, which described the Lenovo Yoga C630.
+
+Also match the sdm845-hw8yn config fragment to the 6.18 configuration.
+
+Compile-tested only.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ arch/arm64/configs/sdm845-hw8yn.config    |  22 ++---
+ drivers/platform/arm64/Kconfig            |  12 ++-
+ drivers/platform/arm64/huawei-planck-ec.c | 102 ++++++++++++++++++----
+ 3 files changed, 99 insertions(+), 37 deletions(-)
+
+diff --git a/arch/arm64/configs/sdm845-hw8yn.config b/arch/arm64/configs/sdm845-hw8yn.config
+index dd3b4634a..dd158ade3 100644
+--- a/arch/arm64/configs/sdm845-hw8yn.config
++++ b/arch/arm64/configs/sdm845-hw8yn.config
+@@ -1,4 +1,4 @@
+-# Minimal hardware config fragment for Hyrican HW8YN on sdm845/7.1-dev
++# Minimal hardware config fragment for Hyrican HW8YN on sdm845/6.18-dev
+ # Use: make ARCH=arm64 defconfig && make ARCH=arm64 sdm845.config && make ARCH=arm64 sdm845-hw8yn.config
+ # This enables only the drivers needed for this specific device.
+ 
+@@ -9,23 +9,23 @@ CONFIG_HUAWEI_PLANCK_EC=y
+ CONFIG_DRM_PANEL_EDP=y
+ 
+ # WiFi (ath10k_snoc is the WiFi on this device)
+-CONFIG_ATH10K_SNOC=y
++CONFIG_ATH10K_SNOC=m
+ CONFIG_ATH10K=m
+ 
+ # CCI camera controller
+-CONFIG_VIDEO_QCOM_CAMSS=y
+-CONFIG_VIDEO_QCOM_VENUS=y
++CONFIG_VIDEO_QCOM_CAMSS=m
++CONFIG_VIDEO_QCOM_VENUS=m
+ 
+ # Audio codec
+-CONFIG_SND_SOC_WCD934X=y
+-CONFIG_SND_SOC_QCOM=y
+-CONFIG_SND_SOC_SDM845=y
++CONFIG_SND_SOC_WCD934X=m
++CONFIG_SND_SOC_QCOM=m
++CONFIG_SND_SOC_SDM845=m
+ 
+ # remoteproc for ADSP/CDSP/MSS
+-CONFIG_QCOM_Q6V5_ADSP=y
+-CONFIG_QCOM_Q6V5_MSS=y
+-CONFIG_QCOM_Q6V5_PAS=y
+-CONFIG_QCOM_IPA=y
++CONFIG_QCOM_Q6V5_ADSP=m
++CONFIG_QCOM_Q6V5_MSS=m
++CONFIG_QCOM_Q6V5_PAS=m
++CONFIG_QCOM_IPA=m
+ 
+ # USB role switch for UCSI
+ CONFIG_TYPEC=y
+diff --git a/drivers/platform/arm64/Kconfig b/drivers/platform/arm64/Kconfig
+index d40a2d5e8..71f0a1a9c 100644
+--- a/drivers/platform/arm64/Kconfig
++++ b/drivers/platform/arm64/Kconfig
+@@ -91,18 +91,16 @@ config EC_LENOVO_THINKPAD_T14S
+ 	  Say M or Y here to include this support.
+ 
+ config HUAWEI_PLANCK_EC
+-	tristate "HUAWEI_PLANCK_EC"
++	tristate "Huawei MateBook E 2019 (Planck) Embedded Controller driver"
+ 	depends on ARCH_QCOM || COMPILE_TEST
+ 	depends on I2C
+ 	select AUXILIARY_BUS
+ 	help
+-	  Driver for the Embedded Controller in the Qualcomm Snapdragon-based
+-	  Lenovo Yoga C630, which provides battery and power adapter
+-	  information.
++	  Driver for the Embedded Controller in the Huawei MateBook E 2019
++	  and its sibling, the Hyrican Study Pad One.
+ 
+-	  This driver provides battery and AC status support for the mentioned
+-	  laptop where this information is not properly exposed via the
+-	  standard ACPI devices.
++	  It provides battery and power adapter status, the lid switch, the
++	  panel backlight and the USB Type-C (UCSI) interface.
+ 
+ 	  Say M or Y here to include this support.
+ 
+diff --git a/drivers/platform/arm64/huawei-planck-ec.c b/drivers/platform/arm64/huawei-planck-ec.c
+index 8ac25a0f5..b6a8c48c8 100755
+--- a/drivers/platform/arm64/huawei-planck-ec.c
++++ b/drivers/platform/arm64/huawei-planck-ec.c
+@@ -189,7 +189,7 @@ static int planck_ec_ram_write(struct planck_ec *ec, u8 off, u8 data)
+ static irqreturn_t planck_ec_irq_handler(int irq, void *data)
+ {
+ 	struct planck_ec *ec = data;
+-	int id;
++	int id, ret;
+ 	u32 cci;
+ 
+ 	int retries = 5;
+@@ -230,8 +230,13 @@ static irqreturn_t planck_ec_irq_handler(int irq, void *data)
+ 		break;
+ 	
+ 	case PLANCK_EC_EVENT_UCSI:
+-		planck_ec_ucsi_read(ec->ucsi, NULL, true);
+-		planck_ec_ucsi_read_cci(ec->ucsi, &cci);
++		ret = planck_ec_ucsi_read(ec->ucsi, NULL, true);
++		if (!ret)
++			ret = planck_ec_ucsi_read_cci(ec->ucsi, &cci);
++		if (ret) {
++			dev_err(&ec->client->dev, "UCSI event read failed: %pe\n", ERR_PTR(ret));
++			break;
++		}
+ 		if (UCSI_CCI_CONNECTOR(cci))
+ 			ucsi_connector_change(ec->ucsi, UCSI_CCI_CONNECTOR(cci));
+ 		ucsi_notify_common(ec->ucsi, cci);
+@@ -458,9 +463,11 @@ static int planck_ec_adp_psy_get_property(struct power_supply *psy,
+ 	switch (psp) {
+ 	case POWER_SUPPLY_PROP_ONLINE:
+ 		mutex_lock(&ec->lock);
+-		planck_ec_ram_read(ec, PLANCK_EC_ADP_STATE, &tmp, sizeof(tmp));
++		/* serve the last known state if the read fails */
++		if (!planck_ec_ram_read(ec, PLANCK_EC_ADP_STATE, &tmp, sizeof(tmp)))
++			ec->present = tmp;
++		val->intval = !!(ec->present & PLANCK_EC_ADP_STATUS);
+ 		mutex_unlock(&ec->lock);
+-		val->intval = !!(tmp & PLANCK_EC_ADP_STATUS);
+ 		break;
+ 
+ 	default:
+@@ -545,12 +552,16 @@ static void planck_ec_bridge_update_hpd_work(struct work_struct *work)
+ 	struct planck_ec *ec = container_of(work, struct planck_ec, work);
+ 	// struct typec_displayport_data dp_data = {};
+ 	struct planck_ec_hpd_data data;
+-	// int ret;
++	int ret;
+ 	//int hpd_status = gpiod_get_value_cansleep(ec->hpd_gpio);
+ 
+ 	mutex_lock(&ec->lock);
+-	planck_ec_ram_read(ec, PLANCK_EC_HPD_STATUS, (u8 *)&data, sizeof(data));
++	ret = planck_ec_ram_read(ec, PLANCK_EC_HPD_STATUS, (u8 *)&data, sizeof(data));
+ 	mutex_unlock(&ec->lock);
++	if (ret) {
++		dev_warn(&ec->client->dev, "HPD status read failed: %pe\n", ERR_PTR(ret));
++		return;
++	}
+ 
+ 	dev_dbg(&ec->client->dev,
+ 		"HPD ccst=%d muxc=%d dppn=%d d7t3=%d d7t4=%d d7t5=%d d7t6=%d hsfl=%d\n",
+@@ -588,23 +599,49 @@ static const struct drm_bridge_funcs planck_ec_bridge_funcs = {
+ 
+ /* UCSI */
+ 
+-static int planck_ec_ram_usci_read(struct planck_ec *ec, u8 off, u8*data, u8 data_len)
++/*
++ * The EC sporadically NAKs reads, so retry before reporting an error.
++ * @data is only written on success.
++ */
++static int planck_ec_ram_usci_read(struct planck_ec *ec, u8 off, u8 *data, u8 data_len)
+ {
+-	planck_ec_pace(ec);
+-	i2c_smbus_write_byte_data(ec->client, PLANCK_EC_UCSI_RAM_READ_REQUEST, off);
+-	i2c_smbus_read_i2c_block_data(ec->client, PLANCK_EC_UCSI_RAM_READ_RESPOND, data_len, data);
+-	planck_ec_xfer_done(ec);
+-	return 0;
++	u8 buf[I2C_SMBUS_BLOCK_MAX];
++	int retries = 3;
++	int ret;
++
++	if (data_len > sizeof(buf))
++		return -EINVAL;
++
++	do {
++		planck_ec_pace(ec);
++		ret = i2c_smbus_write_byte_data(ec->client,
++						PLANCK_EC_UCSI_RAM_READ_REQUEST, off);
++		if (!ret)
++			ret = i2c_smbus_read_i2c_block_data(ec->client,
++							    PLANCK_EC_UCSI_RAM_READ_RESPOND,
++							    data_len, buf);
++		planck_ec_xfer_done(ec);
++		if (ret == data_len) {
++			memcpy(data, buf, data_len);
++			return 0;
++		}
++	} while (--retries);
++
++	return ret < 0 ? ret : -EIO;
+ }
+ 
+ static int planck_ec_ucsi_read(struct ucsi *ucsi, struct planck_ec_ucsi_in_data *data, bool force)
+ {
+ 	struct planck_ec *ec = ucsi_get_drvdata(ucsi);
++	int ret;
+ 
+ 	if (force || ec->ucsi_command == UCSI_PPM_RESET) {
+ 		mutex_lock(&ec->lock);
+-		planck_ec_ram_usci_read(ec, PLANCK_EC_UCSI_READ, (u8*)&ec->ucsi_in, sizeof(ec->ucsi_in));
++		ret = planck_ec_ram_usci_read(ec, PLANCK_EC_UCSI_READ,
++					      (u8 *)&ec->ucsi_in, sizeof(ec->ucsi_in));
+ 		mutex_unlock(&ec->lock);
++		if (ret)
++			return ret;
+ 	}
+ 
+ 	if (!data)
+@@ -618,10 +655,17 @@ static int planck_ec_ucsi_read(struct ucsi *ucsi, struct planck_ec_ucsi_in_data
+ static int planck_ec_ucsi_get_version(struct planck_ec *ec)
+ {
+ 	u16 version;
++	int ret;
+ 
+ 	mutex_lock(&ec->lock);
+-	planck_ec_ram_usci_read(ec, PLANCK_EC_UCSI_READ, (u8*)&version, sizeof(version));
++	ret = planck_ec_ram_usci_read(ec, PLANCK_EC_UCSI_READ, (u8 *)&version, sizeof(version));
+ 	mutex_unlock(&ec->lock);
++	if (ret) {
++		/* Failing probe here would also take down battery, lid and backlight */
++		dev_warn(&ec->client->dev, "UCSI version read failed (%pe), assuming 1.0\n",
++			 ERR_PTR(ret));
++		return UCSI_VERSION_1_0;
++	}
+ 
+ 	return version;
+ }
+@@ -629,8 +673,12 @@ static int planck_ec_ucsi_get_version(struct planck_ec *ec)
+ static int planck_ec_ucsi_read_version(struct ucsi *ucsi, u16 *version)
+ {
+ 	struct planck_ec_ucsi_in_data data;
++	int ret;
++
++	ret = planck_ec_ucsi_read(ucsi, &data, false);
++	if (ret)
++		return ret;
+ 
+-	planck_ec_ucsi_read(ucsi, &data, false);
+ 	memcpy(version, (u8*)&data.version, sizeof(*version));
+ 
+ 	return 0;
+@@ -639,8 +687,12 @@ static int planck_ec_ucsi_read_version(struct ucsi *ucsi, u16 *version)
+ static int planck_ec_ucsi_read_cci(struct ucsi *ucsi, u32 *cci)
+ {
+ 	struct planck_ec_ucsi_in_data data;
++	int ret;
++
++	ret = planck_ec_ucsi_read(ucsi, &data, false);
++	if (ret)
++		return ret;
+ 
+-	planck_ec_ucsi_read(ucsi, &data, false);
+ 	memcpy(cci, (u8*)&data.cci, sizeof(*cci));
+ 
+ 	return 0;
+@@ -649,8 +701,12 @@ static int planck_ec_ucsi_read_cci(struct ucsi *ucsi, u32 *cci)
+ static int planck_ec_ucsi_read_message_in(struct ucsi *ucsi, void *val, size_t val_len)
+ {
+ 	struct planck_ec_ucsi_in_data data;
++	int ret;
++
++	ret = planck_ec_ucsi_read(ucsi, &data, false);
++	if (ret)
++		return ret;
+ 
+-	planck_ec_ucsi_read(ucsi, &data, false);
+ 	memcpy(val, (u8*)&data.msg, val_len);
+ 
+ 	return 0;
+@@ -832,8 +888,11 @@ static int planck_ec_probe(struct i2c_client *client)
+ 	ret = devm_request_threaded_irq(dev, client->irq, NULL,
+ 					planck_ec_irq_handler, IRQF_ONESHOT,
+ 					dev_name(dev), ec);
+-	if (ret)
++	if (ret) {
++		ucsi_unregister(ec->ucsi);
++		ucsi_destroy(ec->ucsi);
+ 		return dev_err_probe(dev, ret, "Failed to request irq\n");
++	}
+ 
+ 	return 0;
+ }
+@@ -842,6 +901,11 @@ static void planck_ec_remove(struct i2c_client *client)
+ {
+ 	struct planck_ec *ec = i2c_get_clientdata(client);
+ 
++	/* The handler uses ec->ucsi, so it must be gone before UCSI is freed */
++	devm_free_irq(&client->dev, client->irq, ec);
++	if (ec->bridge_configured)
++		cancel_work_sync(&ec->work);
++
+ 	ucsi_unregister(ec->ucsi);
+ 	ucsi_destroy(ec->ucsi);
+ }
+-- 
+2.55.0
+

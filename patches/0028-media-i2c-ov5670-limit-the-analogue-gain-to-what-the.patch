@@ -1,0 +1,31 @@
+From 1091139423601145256d9266863c87b64be5570b Mon Sep 17 00:00:00 2001
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 19:19:45 +0000
+Subject: [PATCH 28/28] media: i2c: ov5670: limit the analogue gain to what the
+ sensor can do
+
+128 is a gain of 1.0. Above 2047 the sensor drops the upper bits, 2048 gives the same picture as 1024. A minimum of 0 makes the libcamera exposure control start from zero.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ drivers/media/i2c/ov5670.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/media/i2c/ov5670.c b/drivers/media/i2c/ov5670.c
+index 6347724812..88f202bdc4 100644
+--- a/drivers/media/i2c/ov5670.c
++++ b/drivers/media/i2c/ov5670.c
+@@ -58,8 +58,8 @@
+ 
+ /* Analog gain controls from sensor */
+ #define OV5670_REG_ANALOG_GAIN		0x3508
+-#define	ANALOG_GAIN_MIN			0
+-#define	ANALOG_GAIN_MAX			8191
++#define	ANALOG_GAIN_MIN			128
++#define	ANALOG_GAIN_MAX			2047
+ #define	ANALOG_GAIN_STEP		1
+ #define	ANALOG_GAIN_DEFAULT		128
+ 
+-- 
+2.55.0
+

@@ -1,0 +1,39 @@
+#!/bin/bash
+# With an almost empty battery and a charger, wait before the desktop starts.
+# Otherwise UPower switches off at 2 %, the charger starts the tablet again, and
+# that repeats until the battery has charged by chance (33 times one night).
+# Any doubt (no reading, no charger, no progress) ends the wait.
+PS=${HOLD_PS:-/sys/class/power_supply}; BL=${HOLD_BL:-/sys/class/backlight/planck-ec-backlight/brightness}
+LOW=${HOLD_LOW:-4}; GO=${HOLD_GO:-8}; STEP=${HOLD_STEP:-10}; STUCK=${HOLD_STUCK:-2700}; MAX=${HOLD_MAX:-10800}
+TTY=${HOLD_TTY:-/dev/tty1}
+cap() { cat "$PS/planck-ec-bat/capacity" 2>/dev/null; }
+plugged() { [ "$(cat "$PS/planck-ec-adp/online" 2>/dev/null)" = 1 ]; }
+isnum() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; }
+
+# The first readings after a start can be missing or 0.
+n=0; c=$(cap)
+while { ! isnum "$c" || [ "$c" = 0 ]; } && [ $n -lt 5 ]; do n=$((n+1)); sleep 1; c=$(cap); done
+isnum "$c" || { echo "no battery reading, not waiting"; exit 0; }
+[ "$c" -le "$LOW" ] || { echo "battery $c %, not waiting"; exit 0; }
+# the charger can be reported a few seconds late
+n=0; while ! plugged && [ $n -lt ${HOLD_LATE:-8} ]; do n=$((n+1)); sleep 1; done
+plugged || { echo "battery $c %, no charger, not waiting"; exit 0; }
+
+old=$(cat "$BL" 2>/dev/null)
+restore() { isnum "$old" && echo "$old" >"$BL" 2>/dev/null; printf '\033[2J\033[H' >"$TTY" 2>/dev/null; }
+trap restore EXIT; trap 'exit 0' TERM INT
+echo "battery $c %, charging to $GO % before the desktop starts"
+echo 5 >"$BL" 2>/dev/null
+t=0; best=$c; bt=0; off=0; why="time limit"
+while [ $t -lt "$MAX" ]; do
+	printf '\033[2J\033[H\n\n   Battery %s %%, charging.\n   The desktop starts at %s %%.\n   Hold the power button to switch off.\n' "$c" "$GO" >"$TTY" 2>/dev/null
+	sleep "$STEP"; t=$((t+STEP))
+	if plugged; then off=0; else off=$((off+1)); [ $off -ge 2 ] && { why="charger removed"; break; }; fi
+	n=$(cap); isnum "$n" || { why="no battery reading"; break; }
+	c=$n
+	[ "$c" -ge "$GO" ] && { why="charged"; break; }
+	[ "$c" -gt "$best" ] && { best=$c; bt=$t; }
+	[ $((t-bt)) -ge "$STUCK" ] && { why="battery does not charge"; break; }
+done
+echo "battery $c % after $t s, starting: $why"
+exit 0

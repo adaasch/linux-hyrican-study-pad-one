@@ -1,0 +1,7 @@
+total 8
+drwxr-xr-x  2 root root 4096 Jun  9 21:51 .
+drwxr-xr-x 90 root root 4096 Jun  9 21:51 ..
+lrwxrwxrwx  1 root root   33 Jan 19 09:37 DB845c.conf -> ../../Qualcomm/sdm845/sdm845.conf
+lrwxrwxrwx  1 root root   48 Jun  9 21:51 HUAWEI-PAK_AL09-M1040.conf -> ../../Qualcomm/sdm850/HUAWEI-PAK_AL09-M1040.conf
+lrwxrwxrwx  1 root root   49 Jan 19 09:37 LENOVO-81JL-LenovoYOGAC630_13Q50-LNVNB161216.conf -> ../../Qualcomm/sdm845/Lenovo-YOGA-C630-13Q50.conf
+lrwxrwxrwx  1 root root   48 Jun  9 21:51 QCOM-StudyPadOne-NULL-NULL.conf -> ../../Qualcomm/sdm850/HUAWEI-PAK_AL09-M1040.conf

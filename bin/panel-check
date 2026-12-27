@@ -1,0 +1,29 @@
+#!/usr/bin/python3
+"""panel-check [dsdt.bin] : compare the panel of a tablet with the known one.
+The firmware's ACPI table DSDT holds a description of the panel with all its timings. Without a file the table is read
+from the running system (acpidump, root). In Windows get the file with panel-check.ps1. Changes nothing."""
+import re,sys,subprocess,tempfile,os
+OURS=dict(HorizontalActive=2880,HorizontalFrontPorch=48,HorizontalSyncPulse=32,HorizontalBackPorch=80,VerticalActive=1920,VerticalFrontPorch=3,VerticalSyncPulse=10,VerticalBackPorch=31)
+def table():
+    if len(sys.argv)>1: return open(sys.argv[1],'rb').read()
+    d=tempfile.mkdtemp(); subprocess.run(['acpidump','-b','-n','DSDT'],cwd=d,check=True); return open(os.path.join(d,'dsdt.dat'),'rb').read()
+def main():
+    try: b=table()
+    except Exception as e: sys.exit('Cannot read the DSDT: %s\nUse a file: panel-check dsdt.bin'%e)
+    X=[b[m.start():b.index(b'\0',m.start())].decode('latin1') for m in re.finditer(rb'<\?xml',b)]; X=[x for x in X if 'HorizontalActive' in x]
+    if not X: sys.exit('NO PANEL DESCRIPTION in this table. ')
+    ok=False
+    for x in X:
+        g=lambda k: (re.search(r'<%s[^>]*>\s*([^<]*?)\s*</'%k,x) or [0,''])[1]
+        T={k:int(g(k) or 0,0) for k in OURS}; r=int(g('DSIRefreshRate') or '0',0)/65536 or 60
+        ht=sum(T[k] for k in T if k[0]=='H'); vt=sum(T[k] for k in T if k[0]=='V'); same=T==OURS; ok|=same
+        print('Description:',g('PanelName') or '?','(often only the name of the bridge chip)'); print('%-22s %6s %6s'%('','yours','here'))
+        for k in OURS: print('%-22s %6d %6d%s'%(k,T[k],OURS[k],'' if T[k]==OURS[k] else '   <-- different'))
+        print('refresh %.1f Hz, pixel clock about %.1f MHz (here 358.15)\n'%(r,ht*vt*r/1e6))
+        if not same:
+            print('Entry for drivers/gpu/drm/panel/panel-edp.c, see docs/panel.md:\n\nstatic const struct drm_display_mode my_panel_mode = {\n\t.clock = %d,'%round(ht*vt*r/1000))
+            for a,p in (('h','Horizontal'),('v','Vertical')):
+                A,F,S,B=(T[p+q] for q in ('Active','FrontPorch','SyncPulse','BackPorch')); print('\t.%sdisplay = %d,\n\t.%ssync_start = %d + %d,\n\t.%ssync_end = %d + %d + %d,\n\t.%stotal = %d + %d + %d + %d,'%(a,A,a,A,F,a,A,F,S,a,A,F,S,B))
+            print('\t.flags = DRM_MODE_FLAG_NHSYNC | DRM_MODE_FLAG_NVSYNC,\n};\n')
+    print('SAME TIMINGS as the known panel.' if ok else 'DIFFERENT TIMINGS: another panel. The kernel reads its EDID, see docs/panel.md.'); sys.exit(0 if ok else 1)
+main()

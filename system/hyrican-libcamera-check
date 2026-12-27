@@ -1,0 +1,13 @@
+#!/bin/sh
+# Our libcamera build (library in /usr/local/lib/<arch>, module in /usr/local/lib/libcamera)
+# only fits the Debian version it was built from. After an update of libcamera it is put
+# aside, then everything uses Debian's version again.
+d=/usr/local/lib/libcamera/ipa; want=$(cat "$d/version" 2>/dev/null) || exit 0
+have=$(dpkg-query -W -f='${Version}' libcamera-ipa 2>/dev/null)
+others=$(dpkg-query -W -f='${db:Status-Status} ${Package}\n' 'libcamera[0-9]*' 2>/dev/null | awk '$1=="installed"{print $2}' | sort -V | tail -1)
+[ "$have $others" = "$want" ] && exit 0
+o=/usr/local/lib/libcamera/outdated
+rm -rf "$o"; mkdir -p "$o"; mv "$d" "$o/"
+for f in /usr/local/lib/*-linux-gnu/libcamera.so.* /usr/local/lib/*-linux-gnu/libcamera-base.so.*; do [ -e "$f" ] || [ -L "$f" ] || continue; mv "$f" "$o/"; done
+ldconfig
+echo "hyrican: libcamera is now $have ($others), our build for $want was put aside in $o. "

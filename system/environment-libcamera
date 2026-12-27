@@ -1,0 +1,3 @@
+# add to /etc/environment: own libcamera (build-libcamera.sh), brightness and colours on the GPU
+LIBCAMERA_SOFTISP_MODE=gpu
+LIBCAMERA_IPA_MODULE_PATH=/usr/local/lib/libcamera/ipa

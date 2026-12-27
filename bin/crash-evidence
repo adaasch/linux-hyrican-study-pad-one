@@ -1,0 +1,29 @@
+#!/bin/bash
+# crash-evidence [BOOT] : everything known about the end of a start (default -1, the one before this).
+# Read only. Run it as root right after an unexpected restart: sudo crash-evidence | tee ~/crash-$(date +%F-%H%M).txt
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+B=${1:--1}; id=$(journalctl --list-boots --no-pager | awk -v b="$B" '$1==b{print $2}'); [ -n "$id" ] || { echo "no such start: $B"; exit 1; }
+s=${id:0:8}; h() { echo; echo "== $*"; }
+echo "crash-evidence $(date '+%F %T'), start $B = $s, now $(uname -r), up $(cut -d. -f1 /proc/uptime) s"
+h "Did it end on purpose? A clean end has 'Journal stopped' and reached reboot/poweroff"
+journalctl -b "$id" --no-pager -o short-precise 2>/dev/null | grep -E "Journal stopped|Reached target (reboot|poweroff)|System is (rebooting|powering down)" | tail -3 | cut -c1-120 | grep . || echo "no clean end"
+h "Kernel and options"; journalctl -b "$id" -k --no-pager -o cat | grep -m1 "Linux version" | cut -c1-60; journalctl -b "$id" -k --no-pager -o cat | grep -m1 "Kernel command line" | cut -c1-400
+h "Last 12 lines"; journalctl -b "$id" --no-pager -o short-precise | tail -12 | cut -c1-150
+h "Was it asleep? The last entry without an exit means: died asleep or on the way"
+journalctl -b "$id" _TRANSPORT=kernel --no-pager -o short-precise | grep -E "PM: suspend (entry|exit)" | tail -2
+journalctl -b "$id" --no-pager -o short-precise | grep -E "suspend requested|Power key pressed|hyrican-screen-off\[|Lid (closed|opened)" | tail -5 | cut -c1-150
+h "Battery and charger before (time, start, event, state, charger, %, mA)"
+awk -F, -v b="$s" '$4==b{l[n++]=strftime("%F %H:%M:%S",$1)" "$5" "$6" charger="$7" "$8"% "$10/1000"mA"} END{for(i=n>5?n-5:0;i<n;i++)print l[i]}' /var/log/hyrican-power.csv 2>/dev/null
+h "Time between the last line and the next start"
+e=$(journalctl -b "$id" --no-pager -o short-unix | tail -1 | cut -d. -f1); nb=$((B+1)); nid=$(journalctl --list-boots --no-pager | awk -v b="$nb" '$1==b{print $2}')
+n=$(journalctl -b "$nid" -u systemd-timesyncd -u hyrican-rtc-offset --no-pager -o short-unix 2>/dev/null | tail -1 | cut -d. -f1)
+nk=$(grep -a "$(date -d "@$e" +%Y)" /var/lib/pon-logger/history.log 2>/dev/null | tr -d '\0' | awk -v e="$e" '{t=$1; gsub(/[-T:+]/," ",t); split(t,a," "); x=mktime(a[1]" "a[2]" "a[3]" "a[4]" "a[5]" "a[6]); split($2,u,"="); if(x>e){printf "%d",x-u[2]; exit}}')
+[ -n "$nk" ] && echo "last line $(date -d "@$e" '+%F %T'), next kernel started about $(date -d "@$nk" '+%F %T'), $((nk-e)) s later (firmware and boot menu take about 20 s of that)" || echo "last line $(date -d "@$e" '+%F %T'), next start unknown (clock?)"
+h "Start reason of the power chip (UNCHANGED = says nothing new)"
+grep -a uptime= /var/lib/pon-logger/history.log 2>/dev/null | tr -d '\0' | awk -v e="$e" '{t=$1; gsub(/[-T:+]/," ",t); split(t,a," "); if(mktime(a[1]" "a[2]" "a[3]" "a[4]" "a[5]" "a[6])>e){print; exit}}' | cut -c1-420
+h "Crash logs (none = the kernel had no chance to write)"
+[ -n "$nid" ] && ls -la --time-style=+%F_%T /var/lib/systemd/pstore/*-"${nid:0:8}" 2>/dev/null || echo "none for the start after it"
+for f in /var/lib/systemd/pstore/dmesg-*-"${nid:0:8}" /var/lib/systemd/pstore/console-*-"${nid:0:8}"; do [ -s "$f" ] && { echo "--- $f"; tail -c 1500 "$f" | tr -cd '\11\12\40-\176' | tail -10 | cut -c1-150; }; done
+h "Errors of the kernel in the last 200 lines"
+journalctl -b "$id" -k --no-pager -o short-precise | tail -200 | grep -iE "error|fail|timeout|warn|oops|panic|serror|watchdog|hung" | grep -vE "ASoC|a630_sqe" | tail -12 | cut -c1-150
+h "More: /boot/efi/flight.log (first ~20 s of every start), sudo hyrican-bootwatch, docs/restarts.md"

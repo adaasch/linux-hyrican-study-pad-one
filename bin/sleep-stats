@@ -1,0 +1,43 @@
+#!/usr/bin/python3
+"""sleep-stats [MINUTES] : which sleeps killed the tablet, and what they have in common. Read only, needs root.
+Died = the last "PM: suspend entry" of a start without an exit. Compared with all sleeps of MINUTES (3.5) or longer.
+Charger and battery come from /var/log/hyrican-power.csv (hyrican-powerlog), changes are seen within 5 minutes."""
+import subprocess as sp,json,csv,time,sys,re,calendar
+MIN=float(sys.argv[1]) if len(sys.argv)>1 else 3.5
+last={}
+for l in sp.run(['journalctl','_TRANSPORT=kernel','--no-pager','-o','json','--output-fields=MESSAGE,_BOOT_ID','-g','PM: suspend (entry|exit)'],capture_output=True,text=True).stdout.splitlines():
+    j=json.loads(l); last[j['_BOOT_ID']]=(int(j['__REALTIME_TIMESTAMP'])/1e6,'entry' in j['MESSAGE'])
+now=open('/proc/sys/kernel/random/boot_id').read().strip().replace('-',''); dead={b[:8]:t for b,(t,e) in last.items() if e and b!=now}
+pon=[]
+try:
+    for l in open('/var/lib/pon-logger/history.log',errors='replace'):
+        m=re.match(r'\0*(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\S* uptime=([\d.]+)',l)
+        if m: pon.append(calendar.timegm(time.strptime(m[1],'%Y-%m-%dT%H:%M:%S'))-float(m[2]))
+except OSError: pass
+R=[]
+for r in csv.reader(open('/var/log/hyrican-power.csv',errors='replace')):
+    try: R.append(dict(t=float(r[0]),up=float(r[1]),boot=r[3],ev=r[4],st=r[5],ch=int(r[6]),pc=int(r[7])))
+    except (ValueError,IndexError): pass
+S=[]; plug=None; state=0; prev=None; s=None
+for x in R:
+    if prev and x['boot']!=prev['boot']: plug=None; state=0; s=None
+    elif prev:
+        if x['ch']!=prev['ch']: plug=x['t']
+        if x['st']!=prev['st']: state+=1
+    prev=x
+    if x['ev']=='sleep':
+        s=dict(x,plug=plug,state=state,min=None,died=x['boot'] in dead and abs(dead[x['boot']]-x['t'])<30); S.append(s)
+    elif x['ev']=='wake' and s: s['min']=(x['t']-s['t'])/60; s=None
+T=[s for s in S if s['died'] or (s['min'] and s['min']>=MIN)]
+if not T: sys.exit('no sleeps in the log')
+def cnt(n,f): x=[s for s in T if f(s)]; print('  %-52s died %2d of %2d'%(n,sum(s['died'] for s in x),len(x)))
+print('Sleeps of %.1f min or longer, and all that died'%MIN); cnt('all',lambda s:1)
+cnt('charger plugged in or removed since the start',lambda s:s['plug']); cnt('charger not touched since the start',lambda s:not s['plug'])
+cnt('charging state changed since the start',lambda s:s['state']); cnt('charging state not changed since the start',lambda s:not s['state'])
+cnt('battery 95 % or more',lambda s:s['pc']>=95); cnt('battery below 95 %',lambda s:s['pc']<95)
+cnt('charger connected',lambda s:s['ch']); cnt('on battery',lambda s:not s['ch'])
+print('Died, or state changed since the start:')
+for s in T:
+    if s['died'] or s['state']:
+        n=[p-s['t'] for p in pon if p>s['t']-5]
+        print(' ','DIED' if s['died'] else 'ok  ',time.strftime('%F %H:%M',time.localtime(s['t'])),s['boot'],'%3d%% %s, charger %s, up %.0f min, %s'%(s['pc'],s['st'],'changed %.0f min before'%((s['t']-s['plug'])/60) if s['plug'] else 'not touched',s['up']/60,('next kernel after %.0f s'%min(n) if n else '') if s['died'] else 'slept %.0f min'%s['min']))

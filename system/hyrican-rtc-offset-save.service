@@ -1,0 +1,6 @@
+[Unit]
+Description=Save the RTC offset once the time is synchronized
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/hyrican-rtc-offset save

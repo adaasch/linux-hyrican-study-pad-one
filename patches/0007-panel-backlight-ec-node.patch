@@ -1,0 +1,37 @@
+arm64: dts: qcom: sdm850-hyrican: bind panel backlight to the planck EC
+
+The physical backlight is driven by the huawei-planck EC (register 0x02 in
+EC RAM); the eDP panel exposes no working DPCD-AUX backlight. Without an OF
+backlight, panel-edp registers the phantom `dp_aux_backlight`, DRM drives
+that on DPMS blank / panel disable, and the real backlight stays lit through
+screen-off and suspend.
+
+Point the panel node's `backlight` phandle at the EC node. This works
+without any driver change because:
+
+- panel-edp tries drm_panel_of_backlight() first and only registers the
+  DPCD-AUX backlight when the panel has no OF backlight
+  (panel_edp_probe(): `if (!panel->base.backlight && panel->aux)`), and
+- the backlight core resolves the phandle against the backlight device's
+  *parent* (of_parent_match), and planck-ec registers its backlight with
+  parent = the EC i2c client — i.e. the ec@76 node itself.
+
+Verified live on 6.18.2custom618ecpace+ (2026-07-16): dp_aux_backlight no
+longer registers; DPMS blank sets planck-ec-backlight bl_power=4 (EC written
+brightness 0, panel physically dark), unblank restores; DRM suspend now
+turns the backlight off on every sleep path including raw rtcwake, retiring
+the hyrican-backlight system-sleep hook and the hyrican-dpms-backlight
+watcher.
+
+Applies on top of 0006 (EC event line gpio40).
+
+--- a/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts
++++ b/arch/arm64/boot/dts/qcom/sdm850-hyrican.dts
+@@ -726,6 +726,7 @@
+ 			panel: panel {
+ 				compatible = "sharp,lq123z1jx31";
+ 				power-supply = <&vlcm_3v3>;
++				backlight = <&embedded_controller>;
+
+ 				port {
+ 					panel_in_edp: endpoint {

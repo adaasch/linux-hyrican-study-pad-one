@@ -1,0 +1,171 @@
+#!/usr/bin/python3
+"""hyrican-photo [rear|front] [seconds to wait]: take a picture into ~/Pictures.
+
+The rear camera is focused first by comparing the contrast at several positions
+of the focus motor. libcamera does not do this yet for the software ISP.
+"""
+import glob, os, re, shutil, subprocess, sys, tempfile, time
+
+CAMS = {'rear': ('i2c-bus@0/rear-camera@10', 4208, 3120), 'front': ('i2c-bus@1/front-camera@36', 2592, 1944)}
+which = sys.argv[1] if len(sys.argv) > 1 else 'rear'
+wait = float(sys.argv[2]) if len(sys.argv) > 2 else 0
+if which not in CAMS:
+    sys.exit(__doc__)
+name, width, height = CAMS[which]
+cam_id = '/base/soc@0/cci@ac4a000/' + name
+tmp = tempfile.mkdtemp(dir='/dev/shm')
+# our build of the soft ISP module knows the gain model of the rear sensor
+own = '/usr/local/lib/libcamera/ipa'
+if os.path.exists(own + '/ipa_softisp.so'):
+    os.environ['LIBCAMERA_IPA_MODULE_PATH'] = own
+module = (glob.glob(own + '/ipa_softisp.so') + glob.glob('/usr/lib/*/libcamera/ipa/ipa_softisp.so'))[0]
+gain_unit = 16 if b'ov13850' in open(module, 'rb').read() else 1
+
+
+def subdev(text):
+    for d in glob.glob('/sys/class/video4linux/v4l-subdev*'):
+        if text in open(d + '/name').read():
+            return '/dev/' + os.path.basename(d)
+    sys.exit('no ' + text)
+
+
+def ctrl(dev, **kw):
+    subprocess.run(['v4l2-ctl', '-d', dev, '-c', ','.join('%s=%d' % x for x in kw.items())], check=True)
+
+
+class Stream:
+    """run cam in the background and keep only its newest pictures"""
+    def __init__(self, *stream, controls=None):
+        env = dict(os.environ, LIBCAMERA_LOG_LEVELS='*:ERROR,Camera:INFO')
+        args = ['cam', '-c', cam_id, '-s', ','.join(stream), '-C', '-F' + tmp + '/p-#.bin']
+        if controls:
+            with open(tmp + '/controls.yaml', 'w') as f:
+                f.write('frames:\n  - 0:\n' + ''.join('      %s: %s\n' % c for c in controls.items()))
+            args.append('--script=' + tmp + '/controls.yaml')
+        self.p = subprocess.Popen(args,
+                                  stdout=subprocess.DEVNULL, stderr=open(tmp + '/log', 'w'), env=env)
+
+    def next(self, skip=2):
+        """a picture that started at least `skip` pictures from now"""
+        seen = set(glob.glob(tmp + '/*.bin'))
+        end = time.time() + 6
+        while time.time() < end:
+            new = sorted(set(glob.glob(tmp + '/*.bin')) - seen)
+            if len(new) > skip:
+                for f in seen | set(new[:skip - 1]):
+                    if os.path.exists(f):
+                        os.remove(f)
+                return new[skip - 1]
+            if self.p.poll() is not None:
+                break
+            time.sleep(0.01)
+        self.stop()
+        sys.exit('no picture from the %s camera: %s' % (which, open(tmp + '/log').read()[-300:]))
+
+    def stop(self):
+        if self.p.poll() is None:
+            self.p.terminate()
+        self.p.wait()
+        for f in glob.glob(tmp + '/*.bin'):
+            os.remove(f)
+
+
+def focus(motor):
+    sensor = subdev('ov13850')
+    s = Stream('role=raw', 'width=2112', 'height=1568')
+    w, h, stride = 2112, 1568, None
+
+    def look():
+        b = open(s.next(), 'rb').read()
+        st = len(b) // h
+        # sums of 4 x 4 green pixels: keeps the picture, averages out the noise
+        rows = []
+        for y in range(h // 4 & ~1, h * 3 // 4, 24):
+            row = [0] * (w // 16)
+            for k in range(0, 8, 2):
+                line = b[(y + k) * st:(y + k + 1) * st]
+                for p in (1, 3):  # both green pixels of a group of 5 bytes
+                    v = line[p:w // 4 * 5:5]
+                    for q in range(w // 16):
+                        row[q] += v[4 * q] + v[4 * q + 2]
+            rows.append(row)
+        n = len(rows) * len(rows[0])
+        m = sum(map(sum, rows)) / n / 16
+        d = sum((p - q) ** 2 for r in rows for p, q in zip(r, r[1:])) / n
+        return d / max(m - 4, 1) ** 2, m
+    try:
+        s.next()
+        ctrl(sensor, vertical_blanking=1700)  # 15 pictures per second, twice the light
+        ctrl(sensor, exposure=3200, analogue_gain=16)
+        gain, lines = 16, 3200
+        for _ in range(8):  # find a readable brightness
+            m = look()[1]
+            if m < 30 and gain < 248:
+                gain = min(248, int(gain * min(8, 60 / max(m - 4, 2))))
+            elif m > 160 and lines > 8:
+                lines = max(8, lines // 3)
+            else:
+                break
+            ctrl(sensor, exposure=lines, analogue_gain=gain)
+        best = {}
+        for pos in range(0, 1024, 93):
+            ctrl(motor, focus_absolute=pos)
+            time.sleep(0.05)
+            best[pos] = look()[0]
+        top = max(best, key=best.get)
+        for pos in range(max(0, top - 70), min(1023, top + 70) + 1, 23):
+            if pos not in best:
+                ctrl(motor, focus_absolute=pos)
+                time.sleep(0.05)
+                best[pos] = look()[0]
+        top = max(best, key=best.get)
+        lo, hi = min(best.values()), max(best.values())
+        if hi < lo * 1.25:
+            print('focus: scene too dark or too plain, lens stays at rest')
+            top = 0
+        ctrl(motor, focus_absolute=max(0, top - 60))
+        ctrl(motor, focus_absolute=top)
+        print('focus position %d, contrast %.2f to %.2f' % (top, lo, hi))
+        # exposure for the picture: 20 us per line here, aim at a mean of 55 of 255
+        light = lines * 20.03 * gain * 51 / max(look()[1] - 4, 0.5)
+        us = min(33000, max(100, light / 16))
+        g = min(248, max(16, light / us))
+        print('exposure 1/%d s, gain %.1f' % (1e6 / us, g / 16) + (', too dark for a good picture' if light / us > 400 else ''))
+        # libcamera wants the real gain if it knows the sensor, otherwise the raw number
+        return {'AeEnable': 'false', 'ExposureTime': int(us), 'AnalogueGain': '%.2f' % (g / gain_unit)}
+        if os.environ.get('HYR_DEBUG'):
+            print(' '.join('%d:%.2f' % x for x in sorted(best.items())))
+    finally:
+        s.stop()
+        ctrl(sensor, vertical_blanking=112, analogue_gain=16)
+
+
+try:
+    if wait:
+        print('waiting %g s' % wait)
+        time.sleep(wait)
+    keep = controls = None
+    if which == 'rear':
+        motor = subdev('dw9714')
+        keep = open(motor, 'rb+', buffering=0)  # the lens rests as soon as nobody uses it
+        controls = focus(motor)
+    s = Stream('role=still', 'width=%d' % width, 'height=%d' % height, 'pixelformat=XRGB8888', controls=controls)
+    try:
+        for _ in range(16):  # let the brightness settle
+            f = s.next(1)
+        f = s.next(1)
+        raw = tmp + '/photo'
+        shutil.copyfile(f, raw)
+    finally:
+        s.stop()
+    out = os.path.expanduser('~/Pictures')
+    os.makedirs(out, exist_ok=True)
+    out += time.strftime('/%s-%%Y%%m%%d-%%H%%M%%S.jpg' % which)
+    from PIL import Image
+    data = open(raw, 'rb').read()
+    # libcamera may deliver fewer pixels than asked for, and pad the lines
+    width, height = map(int, re.findall(r'\) (\d+)x(\d+)-XRGB8888', open(tmp + '/log').read())[-1])
+    Image.frombuffer('RGB', (width, height), data, 'raw', 'BGRX', len(data) // height, 1).save(out, quality=92)
+    print('saved ' + out)
+finally:
+    shutil.rmtree(tmp)

@@ -1,0 +1,22 @@
+#!/usr/bin/python3
+"""ath10k-mfp-bit [show|install] : tell the ath10k driver that the WCN3990 firmware can do PMF (802.11w).
+The driver only passes "this peer uses PMF" to the firmware if firmware-5.bin lists the feature "mfp" (bit 12).
+The packaged file does not. With PMF negotiated that costs 80 to 90 % of the speed.
+install: diverts the packaged file, so that updates do not overwrite ours, writes the changed copy. Then restart.
+Undo: rm FILE; dpkg-divert --local --rename --remove FILE"""
+import struct,sys,os,subprocess
+F='/usr/lib/firmware/ath10k/WCN3990/hw1.0/firmware-5.bin'; P=F+'.packaged'; MFP=12
+def find(b):
+    assert b[:11]==b'QCA-ATH10K\0','not an ath10k firmware file'; p=12
+    while p+8<=len(b):
+        i,l=struct.unpack_from('<II',b,p)
+        if i==2: return p+8,l
+        p+=8+(l+3)//4*4
+    raise SystemExit('no feature list in the file')
+def bits(b): o,l=find(b); return [k for k in range(l*8) if b[o+k//8]>>(k%8)&1]
+if sys.argv[1:]==['install']:
+    if not os.path.exists(P): subprocess.run(['dpkg-divert','--local','--rename','--divert',P,'--add',F],check=True)
+    b=bytearray(open(P,'rb').read()); o,l=find(b); assert l>1; b[o+MFP//8]|=1<<(MFP%8)
+    with open(F+'.new','wb') as f: f.write(b); f.flush(); os.fsync(f.fileno())
+    os.chmod(F+'.new',0o644); os.rename(F+'.new',F)
+for f in (F,P): os.path.exists(f) and print(f,'features',bits(open(f,'rb').read()),'mfp','yes' if MFP in bits(open(f,'rb').read()) else 'NO')

@@ -1,0 +1,6 @@
+#!/bin/bash
+# wifi-inet.sh LOG PROFILE : speed over the internet with the normal profile and with WPA3, then Bluetooth off and on
+exec >> $1 2>&1; C=$2; export PATH=$PATH:/usr/sbin; back(){ nmcli con modify --temporary "$C" wifi-sec.key-mgmt wpa-psk wifi-sec.pmf 0; timeout 40 nmcli con up "$C" >/dev/null; }; trap back EXIT
+echo "=== $(date '+%F %T') $(uname -r)"; for m in "wpa-psk 0" "sae 3"; do set -- $m; nmcli con modify --temporary "$C" wifi-sec.key-mgmt $1 wifi-sec.pmf $2; timeout 40 nmcli con up "$C" >/dev/null || echo "connect failed"; sleep 3
+echo "$1: $(iw dev wlan0 station dump | awk '/MFP/{print "MFP",$2} /signal:/{print "signal",$2}' | xargs) $(ping -q -i 0.1 -c 60 -w 9 $(ip route | awk '/default.*wlan0/{print $3; exit}') | tail -2 | tr '\n' ' ')"; for i in 1 2; do timeout 14 curl -4 -s --interface wlan0 -o /dev/null --max-time 8 -w '%{speed_download}\n' 'https://speed.cloudflare.com/__down?bytes=80000000' | awk '{printf "  download %.0f Mbit/s\n",$1*8/1e6}'; done; done
+for i in 1 2 3; do bluetoothctl power off >/dev/null; sleep 2; bluetoothctl power on >/dev/null; sleep 2; echo "Bluetooth off and on $i: $(bluetoothctl show | grep Powered | xargs)"; done; echo "new errors: $(journalctl -k -b --since '-100 s' --no-pager -o cat | grep -cE 'ath10k.*(fail|error|crash)|WARNING|Call trace|SError')"; echo END

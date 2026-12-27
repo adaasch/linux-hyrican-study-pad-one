@@ -1,0 +1,58 @@
+From: Andreas Daasch <11362267+adaasch@users.noreply.github.com>
+Subject: [PATCH] pipeline: simple: Don't process new frames while stopping the soft ISP
+
+Stopping an isolated IPA module waits for its reply and processes events
+meanwhile. The video device is still streaming at this point, so new frames
+are passed to the software ISP, whose worker thread has already stopped.
+
+Their requests are never completed, as the metadata does not arrive any
+more, and PipelineHandler::stop() aborts:
+
+  assertion "data->queuedRequests_.empty()" failed in stop()
+
+If the requests are completed nevertheless, the queued debayer job runs at
+the next start, before the EGL context belongs to the new thread:
+
+  egl.h:134 assertion "tid_ == Thread::currentId()" failed
+
+In PipeWire this kills the whole service, for example when an application
+switches between two cameras.
+
+Disconnect the bufferReady signal before stopping the software ISP. The
+requests in the conversion queue are cancelled by clearIncompleteRequests().
+
+Tested on a Hyrican Study Pad One (SDM850) with libcamera 0.8.0, the GPU
+debayer and an isolated IPA module, switching between two cameras: without
+this change it crashes within the first 3 stops, with it 32 stops passed.
+
+Assisted-by: Claude:claude-opus-5-6
+---
+ src/libcamera/pipeline/simple/simple.cpp | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 35e0664..cc68128 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -1763,10 +1763,17 @@ void SimplePipelineHandler::stopDevice(Camera *camera)
+ 	}
+ 
+ 	if (data->useConversion_) {
+-		if (data->converter_)
++		if (data->converter_) {
+ 			data->converter_->stop();
+-		else if (data->swIsp_)
++		} else if (data->swIsp_) {
++			/*
++			 * Stopping an isolated IPA module processes events. Do
++			 * not let new frames reach the stopped software ISP.
++			 * Their requests are cancelled below.
++			 */
++			video->bufferReady.disconnect(data, &SimpleCameraData::imageBufferReady);
+ 			data->swIsp_->stop();
++		}
+ 	}
+ 
+ 	video->streamOff();
+--
+2.55.0

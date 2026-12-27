@@ -1,0 +1,54 @@
+# file in this folder | target | permissions | enable
+bin/crash-evidence /usr/local/sbin/crash-evidence 755
+bin/sleep-stats /usr/local/sbin/sleep-stats 755
+system/10-hyrican-watchdog.conf /etc/systemd/system.conf.d/10-hyrican-watchdog.conf 644
+system/20-hyrican-suspend.conf /etc/systemd/logind.conf.d/20-hyrican-suspend.conf 644
+system/30-hyrican-stop-timeout.conf /etc/systemd/system.conf.d/30-hyrican-stop-timeout.conf 644
+system/30-hyrican-stop-timeout.conf /etc/systemd/user.conf.d/30-hyrican-stop-timeout.conf 644
+system/stuck-service-stop-timeout.conf /etc/systemd/system/iio-sensor-proxy.service.d/stop-timeout.conf 644
+system/stuck-service-stop-timeout.conf /etc/systemd/system/cups-browsed.service.d/stop-timeout.conf 644
+system/51-qdsp6-batch.conf /etc/wireplumber/wireplumber.conf.d/51-qdsp6-batch.conf 644
+system/90hyrican-libcamera /etc/apt/apt.conf.d/90hyrican-libcamera 644
+system/hyrican-libcamera-check /usr/local/sbin/hyrican-libcamera-check 755
+system/90-hyrican-touchscreen-nowake.rules /etc/udev/rules.d/90-hyrican-touchscreen-nowake.rules 644
+system/90-hyrican-wake-policy.rules /etc/udev/rules.d/90-hyrican-wake-policy.rules 644
+system/91-hyrican-udmabuf.rules /etc/udev/rules.d/91-hyrican-udmabuf.rules 644
+system/ath10k-mfp-bit /usr/local/sbin/ath10k-mfp-bit 755
+system/camera-led-watch.sh /usr/local/sbin/camera-led-watch.sh 755
+system/camera-led-watch.service /etc/systemd/system/camera-led-watch.service 644 enable
+system/hyrican-rproc-late.conf /etc/modprobe.d/hyrican-rproc-late.conf 644
+system/dsp-boot-rescue.sh /usr/local/sbin/dsp-boot-rescue.sh 755
+system/dsp-boot-rescue.service /etc/systemd/system/dsp-boot-rescue.service 644 enable
+system/pd-mapper-override.conf /etc/systemd/system/pd-mapper.service.d/override.conf 644
+system/rmtfs-writable.conf /etc/systemd/system/rmtfs.service.d/10-writable.conf 644
+system/hexagonrpcd-needs-sensor-dsp.conf /etc/systemd/system/hexagonrpcd.service.d/needs-sensor-dsp.conf 644
+system/systemd-pstore-rotate.conf /etc/systemd/system/systemd-pstore.service.d/rotate.conf 644
+system/hyrican-pstore-keep /usr/local/sbin/hyrican-pstore-keep 755
+system/mutter-no-kms-modifiers.conf /etc/environment.d/10-mutterdebug.conf 644
+system/gdm-no-kms-modifiers.conf /etc/systemd/system/gdm3.service.d/99-mutterdebug.conf 644
+system/0flightrec-initramfs-hook /etc/initramfs-tools/scripts/init-top/0flightrec 755
+system/pon-logger.sh /usr/local/sbin/pon-logger.sh 755
+system/pon-logger.service /etc/systemd/system/pon-logger.service 644 enable
+system/hyrican-bootwatch /usr/local/sbin/hyrican-bootwatch 755
+system/hyrican-bootwatch.service /etc/systemd/system/hyrican-bootwatch.service 644 enable
+system/hyrican-boot-ok.service /etc/systemd/system/hyrican-boot-ok.service 644 enable
+system/hyrican-charge-hold /usr/local/sbin/hyrican-charge-hold 755
+system/hyrican-charge-hold.service /etc/systemd/system/hyrican-charge-hold.service 644 enable
+system/hyrican-keywatch /usr/local/sbin/hyrican-keywatch 755
+system/hyrican-keywatch.service /etc/systemd/system/hyrican-keywatch.service 644 enable
+system/hyrican-modem-off /usr/local/sbin/hyrican-modem-off 755
+system/hyrican-modem-off.service /etc/systemd/system/hyrican-modem-off.service 644 enable
+system/hyrican-modem-off.system-sleep /usr/lib/systemd/system-sleep/hyrican-modem-off 755
+system/hyrican-powerlog /usr/local/sbin/hyrican-powerlog 755
+system/hyrican-powerlog.service /etc/systemd/system/hyrican-powerlog.service 644
+system/hyrican-powerlog.timer /etc/systemd/system/hyrican-powerlog.timer 644 enable
+system/hyrican-powerlog.system-sleep /usr/lib/systemd/system-sleep/hyrican-powerlog 755
+system/hyrican-photo /usr/local/bin/hyrican-photo 755
+system/hyrican-rtc-offset /usr/local/sbin/hyrican-rtc-offset 755
+system/hyrican-rtc-offset.service /etc/systemd/system/hyrican-rtc-offset.service 644 enable
+system/hyrican-rtc-offset-save.service /etc/systemd/system/hyrican-rtc-offset-save.service 644
+system/hyrican-rtc-offset-save.timer /etc/systemd/system/hyrican-rtc-offset-save.timer 644 enable
+system/hyrican-screen-off /usr/local/sbin/hyrican-screen-off 755
+system/hyrican-screen-off.service /etc/systemd/system/hyrican-screen-off.service 644 enable
+system/hyrican-suspendtrace /usr/lib/systemd/system-sleep/hyrican-suspendtrace 755
+system/hyrican-suspendtrace.service /etc/systemd/system/hyrican-suspendtrace.service 644 enable
